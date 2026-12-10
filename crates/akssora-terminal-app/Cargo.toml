@@ -35,3 +35,8 @@ winit.workspace = true
 
 [package.metadata.deb]
 name = "akssora-terminal"
+assets = [
+    ["target/release/akssora", "usr/bin/", "755"],
+    ["target/release/akssora-terminal", "usr/bin/", "755"],
+    ["../../assets/akssora.desktop", "usr/share/applications/", "644"],
+]
