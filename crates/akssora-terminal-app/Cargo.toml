@@ -32,3 +32,6 @@ pollster.workspace = true
 rand.workspace = true
 wgpu.workspace = true
 winit.workspace = true
+
+[package.metadata.deb]
+name = "akssora-terminal"

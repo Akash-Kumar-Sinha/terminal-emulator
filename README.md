@@ -13,17 +13,17 @@ A GPU-accelerated terminal emulator written in Rust.
 Download the `.deb` and install it with `dpkg`:
 
 ```bash
-wget https://github.com/Akash-Kumar-Sinha/terminal-emulator/releases/download/v0.1.0/aks-terminal_0.1.0-1_amd64.deb
+wget https://github.com/Akash-Kumar-Sinha/terminal-emulator/releases/download/v2-beta/akssora-terminal_0.1.0-1_amd64.deb
 ```
 
 ```bash
-sudo dpkg -i aks-terminal_0.1.0-1_amd64.deb
+sudo dpkg -i akssora-terminal_0.1.0-1_amd64.deb
 ```
 
 You can also download it manually from the
 [Releases](https://github.com/Akash-Kumar-Sinha/terminal-emulator/releases) page.
 
-Launch it from your application menu, or run `aks-terminal` in a terminal.
+Launch it from your application menu, or run `akssora` in a terminal.
 
 ## Requirements
 
