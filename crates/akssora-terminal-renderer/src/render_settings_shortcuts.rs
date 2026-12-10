@@ -167,8 +167,14 @@ pub fn render_shortcuts_section(
             continue;
         }
 
-        let row_y =
-            SettingsView::shortcuts_row_y(workspace_y, cell_h, visible_idx) + banner_offset_y;
+        let (_, row_y_base, _, _) = SettingsView::shortcut_row_rect(
+            visible_idx,
+            workspace_x,
+            workspace_y,
+            workspace_w,
+            cell_h,
+        );
+        let row_y = row_y_base + banner_offset_y;
         if row_y + cell_h > workspace_y + workspace_h - 10.0 {
             break;
         }

@@ -24,30 +24,24 @@ pub fn render_project_header(
     screen_h: f32,
 ) {
     let cell_h = fonts.cell_h;
-    let ascent = fonts.ascent_px;
 
-    // Chevron icon
-    let chevron_char = if is_collapsed {
-        akssora_icons::ChevronRightIcon::CHAR_SMALL
-    } else {
-        akssora_icons::ChevronDownIcon::CHAR_SMALL
-    };
+    // Native vector chevron icon
     let chevron_col = theme.text_secondary;
-    if let Some(info) = renderer.glyph(queue, fonts, chevron_char, false, false) {
-        let gx = 10.0 + info.bearing_left;
-        let gy = y + (h - cell_h) / 2.0 + ascent + info.bearing_top;
-        push_quad(
+    {
+        let mut sink = crate::icon_sink::VertexIconSink::new(
             verts,
-            gx,
-            gy,
-            gx + info.width,
-            gy + info.height,
-            info.uv_min,
-            info.uv_max,
-            chevron_col,
+            [0.0, 0.0],
+            [[0.0, 0.0], [0.0, 0.0]],
             screen_w,
             screen_h,
         );
+        let chev_cx = 13.0;
+        let chev_cy = y + h * 0.5;
+        if is_collapsed {
+            akssora_icons::ChevronRightIcon::draw(&mut sink, chev_cx, chev_cy, 1.2, chevron_col);
+        } else {
+            akssora_icons::ChevronDownIcon::draw(&mut sink, chev_cx, chev_cy, 1.2, chevron_col);
+        }
     }
 
     // Project name in uppercase
@@ -108,30 +102,24 @@ pub fn render_split_group_header(
     screen_h: f32,
 ) {
     let cell_h = fonts.cell_h;
-    let ascent = fonts.ascent_px;
 
-    // Chevron icon
-    let chevron_char = if is_collapsed {
-        akssora_icons::ChevronRightIcon::CHAR_SMALL
-    } else {
-        akssora_icons::ChevronDownIcon::CHAR_SMALL
-    };
+    // Native vector chevron icon
     let chevron_col = theme.text_secondary;
-    if let Some(info) = renderer.glyph(queue, fonts, chevron_char, false, false) {
-        let gx = 8.0 + info.bearing_left;
-        let gy = y + (h - cell_h) / 2.0 + ascent + info.bearing_top;
-        push_quad(
+    {
+        let mut sink = crate::icon_sink::VertexIconSink::new(
             verts,
-            gx,
-            gy,
-            gx + info.width,
-            gy + info.height,
-            info.uv_min,
-            info.uv_max,
-            chevron_col,
+            [0.0, 0.0],
+            [[0.0, 0.0], [0.0, 0.0]],
             screen_w,
             screen_h,
         );
+        let chev_cx = 12.0;
+        let chev_cy = y + h * 0.5;
+        if is_collapsed {
+            akssora_icons::ChevronRightIcon::draw(&mut sink, chev_cx, chev_cy, 1.2, chevron_col);
+        } else {
+            akssora_icons::ChevronDownIcon::draw(&mut sink, chev_cx, chev_cy, 1.2, chevron_col);
+        }
     }
 
     // Group title
@@ -197,7 +185,6 @@ pub fn render_session_entry(
     screen_w: f32,
     screen_h: f32,
 ) {
-    let ascent = fonts.ascent_px;
     let is_hovered = sidebar.hovered_pane == Some(pane_id);
 
     let bg_color = if is_active {
@@ -229,34 +216,38 @@ pub fn render_session_entry(
         screen_h,
     );
 
-    // Session prompt/page icon
-    let icon_x = left_x + 8.0;
-    let icon_y = y + 4.0;
-    let icon_col = if is_active {
-        theme.text_primary
-    } else {
-        theme.text_secondary
-    };
-
-    if let Some(info) = renderer.glyph(queue, fonts, icon_char, false, false) {
-        let gx = icon_x + info.bearing_left;
-        let gy = icon_y + ascent + info.bearing_top;
-        push_quad(
+    // Subtle active pill indicator on the left edge (borderless)
+    if is_active {
+        push_rounded_rect(
             verts,
-            gx,
-            gy,
-            gx + info.width,
-            gy + info.height,
-            info.uv_min,
-            info.uv_max,
-            icon_col,
+            left_x + 2.0,
+            y + 10.0,
+            left_x + 4.5,
+            y + h - 10.0,
+            1.25,
+            circle_uv,
+            solid_uv,
+            theme.accent,
             screen_w,
             screen_h,
         );
     }
 
+    // Native vector session icon
+    let icon_x = left_x + 10.0;
+    let icon_col = if is_active {
+        theme.text_primary
+    } else {
+        theme.text_secondary
+    };
+    {
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        draw_session_icon_for_char(&mut sink, icon_char, icon_x + 5.0, y + 12.0, 12.0, icon_col);
+    }
+
     // Line 1: Primary session name (e.g. "cargo run", "agy", "Terminal 1")
-    let title_x = icon_x + 14.0;
+    let title_x = icon_x + 17.0;
     let title_y = y + 4.0;
     let title_max_w = (sidebar_w - title_x - 30.0).max(10.0);
     let title_col = if is_active {
@@ -326,28 +317,42 @@ pub fn render_session_entry(
                 screen_h,
             );
         }
-        if let Some(info) =
-            renderer.glyph(queue, fonts, akssora_icons::CloseIcon::CHAR, false, false)
-        {
-            let gx = cx + (btn_size - info.width) / 2.0;
-            let gy = cy + (btn_size - info.height) / 2.0;
-            let close_col = if is_close_hovered {
-                theme.close_button_foreground
-            } else {
-                theme.text_muted
-            };
-            push_quad(
-                verts,
-                gx,
-                gy,
-                gx + info.width,
-                gy + info.height,
-                info.uv_min,
-                info.uv_max,
-                close_col,
-                screen_w,
-                screen_h,
-            );
-        }
+        let close_col = if is_close_hovered {
+            theme.close_button_foreground
+        } else {
+            theme.text_muted
+        };
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        akssora_icons::CloseIcon::draw(
+            &mut sink,
+            cx + btn_size * 0.5,
+            cy + btn_size * 0.5,
+            1.2,
+            close_col,
+        );
+    }
+}
+
+fn draw_session_icon_for_char<S: akssora_icons::IconSink>(
+    sink: &mut S,
+    icon_char: char,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    color: [f32; 4],
+) {
+    if icon_char == akssora_icons::EditorSessionIcon::CHAR {
+        akssora_icons::EditorSessionIcon::draw(sink, cx, cy, size, color);
+    } else if icon_char == akssora_icons::CodeReviewSessionIcon::CHAR {
+        akssora_icons::CodeReviewSessionIcon::draw(sink, cx, cy, size, color);
+    } else if icon_char == akssora_icons::ApiTestingSessionIcon::CHAR {
+        akssora_icons::ApiTestingSessionIcon::draw(sink, cx, cy, size, color);
+    } else if icon_char == akssora_icons::PluginSessionIcon::CHAR {
+        akssora_icons::PluginSessionIcon::draw(sink, cx, cy, size, color);
+    } else if icon_char == akssora_icons::SettingsSessionIcon::CHAR {
+        akssora_icons::SettingsSessionIcon::draw(sink, cx, cy, size, color);
+    } else {
+        akssora_icons::TerminalSessionIcon::draw(sink, cx, cy, size, color);
     }
 }

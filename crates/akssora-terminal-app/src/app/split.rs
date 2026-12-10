@@ -49,7 +49,27 @@ impl App {
 
         let new_pane_id = (rand::random::<u64>() % 900_000_000) + 100_000_000;
         let (rows, cols) = self.default_grid_dims();
-        let terminal = match Terminal::new_in(rows, cols, cwd) {
+        let default_cwd_buf = if (!self.config.split_pane_inherit_cwd || cwd.is_none())
+            && !self.config.default_cwd.trim().is_empty()
+        {
+            Some(std::path::PathBuf::from(self.config.default_cwd.trim()))
+        } else {
+            None
+        };
+        let effective_cwd = if self.config.split_pane_inherit_cwd {
+            cwd.or(default_cwd_buf.as_deref())
+        } else {
+            default_cwd_buf.as_deref()
+        };
+        let terminal = match Terminal::new_with_options(
+            rows,
+            cols,
+            Some(&self.config.default_shell),
+            &self.config.shell_args,
+            effective_cwd,
+            self.pty_waker.clone(),
+            self.config.scrollback_limit,
+        ) {
             Ok(t) => t,
             Err(e) => {
                 eprintln!("failed to create terminal split: {e:?}");

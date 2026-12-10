@@ -47,6 +47,19 @@ pub(crate) fn check_header_tooltip(
                 rect,
             ))
         }
+        Some(HeaderItem::GitIntelligence) => {
+            let rect = app.header.git_intel_button_rect(window_w);
+            let label = if app.header.is_git_intel_active {
+                "Close Git Sidebar"
+            } else {
+                "Git Sidebar"
+            };
+            Some(Tooltip::for_target(
+                label,
+                Some("Ctrl+Shift+G".to_string()),
+                rect,
+            ))
+        }
         Some(HeaderItem::NewTab) => {
             let rect = app.header.new_tab_rect(app.tab_manager.len(), window_w);
             let sc = app

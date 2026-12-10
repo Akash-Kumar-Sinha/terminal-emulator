@@ -19,6 +19,10 @@ pub struct CodeReviewModel {
     pub is_staged: bool,
     pub selected_file_idx: usize,
     pub collapsed_files: std::collections::HashSet<PathBuf>,
+    pub reviewed_files: std::collections::HashSet<PathBuf>,
+    pub show_whitespace: bool,
+    pub show_context_panel: bool,
+    pub diff_scroll_x: f32,
     pub full_file_files: std::collections::HashSet<PathBuf>,
     pub expanded_context: std::collections::HashSet<(PathBuf, usize, bool)>,
     pub sidebar_expanded: bool,
@@ -69,10 +73,14 @@ impl Default for CodeReviewModel {
             is_staged: false,
             selected_file_idx: 0,
             collapsed_files: std::collections::HashSet::new(),
+            reviewed_files: std::collections::HashSet::new(),
+            show_whitespace: false,
+            show_context_panel: false,
+            diff_scroll_x: 0.0,
             full_file_files: std::collections::HashSet::new(),
             expanded_context: std::collections::HashSet::new(),
             sidebar_expanded: true,
-            sidebar_width: 260.0,
+            sidebar_width: 220.0,
             sidebar_mode: CodeReviewSidebarMode::Tree,
             collapsed_tree_dirs: std::collections::HashSet::new(),
             staged_collapsed: false,
@@ -173,10 +181,14 @@ impl CodeReviewModel {
             is_staged: false,
             selected_file_idx: 0,
             collapsed_files: std::collections::HashSet::new(),
+            reviewed_files: std::collections::HashSet::new(),
+            show_whitespace: false,
+            show_context_panel: false,
+            diff_scroll_x: 0.0,
             full_file_files: std::collections::HashSet::new(),
             expanded_context: std::collections::HashSet::new(),
             sidebar_expanded: true,
-            sidebar_width: 260.0,
+            sidebar_width: 220.0,
             sidebar_mode: CodeReviewSidebarMode::Tree,
             collapsed_tree_dirs: std::collections::HashSet::new(),
             staged_collapsed: false,
@@ -633,6 +645,100 @@ impl CodeReviewModel {
             .iter()
             .filter(|c| c.file_path == file_path)
             .count()
+    }
+
+    pub fn unresolved_comment_count(&self) -> usize {
+        self.comments.iter().filter(|c| !c.resolved).count()
+    }
+
+    pub fn is_file_reviewed(&self, file_path: &Path) -> bool {
+        self.reviewed_files.contains(file_path)
+    }
+
+    pub fn toggle_file_reviewed(&mut self, file_path: &Path) {
+        if self.reviewed_files.contains(file_path) {
+            self.reviewed_files.remove(file_path);
+        } else {
+            self.reviewed_files.insert(file_path.to_path_buf());
+        }
+    }
+
+    pub fn reset_reviewed(&mut self) {
+        self.reviewed_files.clear();
+    }
+
+    pub fn reviewed_progress(&self) -> (usize, usize) {
+        let total = self.diff.files.len();
+        let reviewed = self
+            .diff
+            .files
+            .iter()
+            .filter(|f| self.reviewed_files.contains(&f.path))
+            .count();
+        (reviewed, total)
+    }
+
+    pub fn scroll_to_file(&mut self, idx: usize, viewport_h: f32) {
+        let y = self.card_y_offset_for_file(idx, viewport_h);
+        let max_s = self.max_diff_scroll(viewport_h);
+        self.diff_scroll_y = y.clamp(0.0, max_s);
+    }
+
+    pub fn next_changed_file(&mut self, viewport_h: f32) {
+        if self.diff.files.is_empty() {
+            return;
+        }
+        let next = (self.selected_file_idx + 1) % self.diff.files.len();
+        self.select_file(next);
+        self.scroll_to_file(next, viewport_h);
+    }
+
+    pub fn prev_changed_file(&mut self, viewport_h: f32) {
+        if self.diff.files.is_empty() {
+            return;
+        }
+        let prev = if self.selected_file_idx == 0 {
+            self.diff.files.len() - 1
+        } else {
+            self.selected_file_idx - 1
+        };
+        self.select_file(prev);
+        self.scroll_to_file(prev, viewport_h);
+    }
+
+    pub fn next_unresolved_comment(&mut self, viewport_h: f32) {
+        let unresolved: Vec<_> = self.comments.iter().filter(|c| !c.resolved).collect();
+        if unresolved.is_empty() {
+            return;
+        }
+        let cur_path = self.diff.files.get(self.selected_file_idx).map(|f| &f.path);
+        let next = unresolved
+            .iter()
+            .find(|c| cur_path.is_some_and(|p| &c.file_path > p))
+            .unwrap_or(&unresolved[0]);
+        let path = next.file_path.clone();
+        if let Some(idx) = self.diff.files.iter().position(|f| f.path == path) {
+            self.select_file(idx);
+            self.scroll_to_file(idx, viewport_h);
+        }
+    }
+
+    pub fn prev_unresolved_comment(&mut self, viewport_h: f32) {
+        let unresolved: Vec<_> = self.comments.iter().filter(|c| !c.resolved).collect();
+        if unresolved.is_empty() {
+            return;
+        }
+        let cur_path = self.diff.files.get(self.selected_file_idx).map(|f| &f.path);
+        let prev = unresolved
+            .iter()
+            .rev()
+            .find(|c| cur_path.is_some_and(|p| &c.file_path < p))
+            .unwrap_or(unresolved.last().unwrap());
+        let path = prev.file_path.clone();
+        if let Some(idx) = self.diff.files.iter().position(|f| f.path == path) {
+            self.select_file(idx);
+            self.scroll_to_file(idx, viewport_h);
+        }
     }
 
     // INFO: Computes total scrollable diff content height bounded by viewport sizing.

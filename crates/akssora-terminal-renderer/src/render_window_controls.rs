@@ -42,11 +42,11 @@ pub fn render_window_controls(
             );
         }
 
-        // 2. Icon color determination (subtle secondary in default, clean primary text on hover)
+        // 2. Icon color determination (muted in default, brighter muted on hover)
         let icon_col = if is_interactive {
-            theme.text_primary
+            theme.text_muted
         } else {
-            theme.text_secondary
+            [0.48, 0.48, 0.54, 1.0]
         };
 
         // Center coordinates of button

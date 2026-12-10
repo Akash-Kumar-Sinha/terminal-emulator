@@ -66,23 +66,9 @@ pub fn render_sidebar(
         screen_h,
     );
 
-    // Bottom border below toolbar header
-    push_quad(
-        verts,
-        sbx,
-        tb_bottom - 1.0,
-        sbx + sbw,
-        tb_bottom,
-        solid_uv,
-        solid_uv,
-        theme.border_subtle,
-        screen_w,
-        screen_h,
-    );
-
-    // Section title & total files count pill
+    // Section title & total files count pill (borderless)
     let files_count = model.filtered_files().len();
-    let title_text = "CHANGED FILES";
+    let title_text = "Changed Files";
     let title_y = sby + (tb_h - ui_cell_h) * 0.5;
     renderer.render_text(
         queue,
@@ -98,11 +84,11 @@ pub fn render_sidebar(
         screen_h,
     );
 
-    // Subtle count badge pill right after "CHANGED FILES"
-    let title_w = title_text.len() as f32 * ui_fonts.cell_w;
+    // Subtle count badge pill right after "Changed Files"
+    let title_w = ui_fonts.measure_text_width(title_text, true);
     let count_str = format!("{files_count}");
-    let count_w = count_str.len() as f32 * ui_fonts.cell_w + 8.0;
-    let count_x = sbx + 12.0 + title_w + 6.0;
+    let count_w = ui_fonts.measure_text_width(&count_str, false) + 10.0;
+    let count_x = sbx + 12.0 + title_w + 8.0;
     if count_x + count_w < sbx + sbw - 38.0 {
         let count_y = sby + (tb_h - 16.0) * 0.5;
         push_rounded_rect(

@@ -1,5 +1,6 @@
 // INFO: Window configuration parameters for geometry and initial presentation.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct WindowConfig {
     pub title: String,
     pub width: u32,

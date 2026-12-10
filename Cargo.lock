@@ -51,7 +51,6 @@ dependencies = [
 name = "akssora-extensions"
 version = "0.1.0"
 dependencies = [
- "akssora-plugin",
  "anyhow",
 ]
 
@@ -67,7 +66,6 @@ name = "akssora-git"
 version = "0.1.0"
 dependencies = [
  "akssora-icons",
- "anyhow",
  "rayon",
 ]
 
@@ -111,6 +109,11 @@ dependencies = [
 [[package]]
 name = "akssora-terminal-config"
 version = "0.1.0"
+dependencies = [
+ "akssora-theme",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "akssora-terminal-core"
@@ -158,6 +161,7 @@ dependencies = [
  "akssora-terminal-config",
  "akssora-terminal-screen",
  "akssora-terminal-ui",
+ "akssora-theme",
  "bytemuck",
  "font-kit",
  "pathfinder_geometry",
@@ -169,6 +173,7 @@ name = "akssora-terminal-screen"
 version = "0.1.0"
 dependencies = [
  "akssora-terminal-config",
+ "unicode-width",
 ]
 
 [[package]]
@@ -181,7 +186,15 @@ dependencies = [
  "akssora-icons",
  "akssora-terminal-config",
  "akssora-terminal-core",
+ "akssora-theme",
  "rand",
+]
+
+[[package]]
+name = "akssora-theme"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -940,6 +953,12 @@ dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
 ]
+
+[[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jni"
@@ -1974,6 +1993,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.157"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -3071,3 +3103,9 @@ dependencies = [
  "quote",
  "syn",
 ]
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"

@@ -107,6 +107,11 @@ impl App {
                 }
                 true
             }
+            Some(HeaderItem::GitIntelligence) => {
+                self.header.branch_dropdown_open = false;
+                self.toggle_git_intel();
+                true
+            }
             Some(HeaderItem::Settings) => {
                 self.header.branch_dropdown_open = false;
                 self.header.is_settings_active = true;

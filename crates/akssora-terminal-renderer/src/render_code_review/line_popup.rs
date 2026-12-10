@@ -47,29 +47,29 @@ pub fn render_line_action_popup(
         return;
     }
 
-    // Outer popup container border (1px border using theme.tooltip_border)
+    // Soft drop shadow (borderless)
+    push_rounded_rect(
+        verts,
+        px + 2.0,
+        py + 3.0,
+        px + pw + 2.0,
+        py + ph + 3.0,
+        5.0,
+        circle_uv,
+        solid_uv,
+        [0.0, 0.0, 0.0, 0.28],
+        screen_w,
+        screen_h,
+    );
+
+    // Popup surface (theme.tooltip_background)
     push_rounded_rect(
         verts,
         px,
         py,
         px + pw,
         py + ph,
-        4.0,
-        circle_uv,
-        solid_uv,
-        theme.tooltip_border,
-        screen_w,
-        screen_h,
-    );
-
-    // Inner popup background (theme.tooltip_background)
-    push_rounded_rect(
-        verts,
-        px + 1.0,
-        py + 1.0,
-        px + pw - 1.0,
-        py + ph - 1.0,
-        3.0,
+        5.0,
         circle_uv,
         solid_uv,
         theme.tooltip_background,

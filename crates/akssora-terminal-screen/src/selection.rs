@@ -87,7 +87,10 @@ impl SelectionRange {
 
             if col_start < col_end {
                 let slice = &row[col_start..col_end];
-                let line_str: String = slice.iter().map(|c| c.ch).collect();
+                let mut line_str = String::with_capacity(slice.len());
+                for cell in slice {
+                    cell.push_text_to(&mut line_str);
+                }
                 let trimmed = line_str.trim_end_matches([' ', '\0']);
                 result.push_str(trimmed);
             }

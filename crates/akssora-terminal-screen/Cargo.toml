@@ -8,3 +8,4 @@ description = "Terminal screen grid, cells, and scrollback management for Akssor
 
 [dependencies]
 akssora-terminal-config.workspace = true
+unicode-width.workspace = true

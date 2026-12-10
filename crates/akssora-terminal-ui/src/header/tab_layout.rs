@@ -48,7 +48,10 @@ impl Header {
             return None;
         }
         let avail_w = self.tabs_available_width(window_w);
-        let item_w = (avail_w / total_tabs as f32).clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH);
+        let gaps_w = (total_tabs.saturating_sub(1) as f32) * 3.0;
+        let usable_w = (avail_w - gaps_w).max(0.0);
+        let min_w = TAB_MIN_WIDTH.min((usable_w / total_tabs as f32).max(40.0));
+        let item_w = (usable_w / total_tabs as f32).clamp(min_w, TAB_MAX_WIDTH);
         let x = self.tabs_start_x() + idx as f32 * (item_w + 3.0);
         let y = self.height + (Self::TAB_BAR_HEIGHT - TAB_HEIGHT) / 2.0;
         Some((x, y, item_w, TAB_HEIGHT))
@@ -96,7 +99,8 @@ impl Header {
         } else {
             self.tabs_start_x()
         };
+        let max_x = (window_w - 30.0).max(self.tabs_start_x());
         let y = self.height + (Self::TAB_BAR_HEIGHT - 22.0) / 2.0;
-        (last_x, y, 22.0, 22.0)
+        (last_x.min(max_x), y, 22.0, 22.0)
     }
 }

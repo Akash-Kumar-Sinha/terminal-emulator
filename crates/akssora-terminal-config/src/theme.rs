@@ -446,8 +446,96 @@ impl Theme {
         }
     }
 
-    pub fn from_name(_name: &str) -> Self {
-        Self::monochrome_black()
+    pub const ALL_NAMES: &'static [&'static str] = &[
+        "Akssora Pure Black",
+        "Obsidian Zinc",
+        "Midnight Slate",
+        "High Contrast",
+    ];
+
+    pub fn obsidian_zinc() -> Self {
+        let mut t = Self::monochrome_black();
+        t.name = "Obsidian Zinc".to_string();
+        let bg = rgb(14, 14, 17);
+        let surface = rgb(20, 20, 24);
+        let elevated = rgb(26, 26, 32);
+        let hover = rgb(34, 34, 42);
+        let border = rgb(44, 44, 54);
+        t.background = bg;
+        t.terminal_panel_background = bg;
+        t.header_background = surface;
+        t.title_bar_background = surface;
+        t.sidebar_background = surface;
+        t.session_background = elevated;
+        t.session_hover_background = hover;
+        t.session_selected_background = rgb(42, 44, 56);
+        t.tab_background = elevated;
+        t.tab_hover_background = hover;
+        t.tab_selected_background = rgb(42, 44, 56);
+        t.button_hover_background = hover;
+        t.button_active_background = rgb(44, 44, 54);
+        t.border = border;
+        t.border_subtle = rgb(32, 32, 40);
+        t.header_button_hover_background = hover;
+        t.header_button_active_background = rgb(44, 44, 54);
+        t.code_review_background = bg;
+        t.code_review_header_background = surface;
+        t.code_review_sidebar_background = surface;
+        t.code_review_card_background = elevated;
+        t
+    }
+
+    pub fn midnight_slate() -> Self {
+        let mut t = Self::monochrome_black();
+        t.name = "Midnight Slate".to_string();
+        let bg = rgb(11, 15, 24);
+        let surface = rgb(16, 22, 34);
+        let elevated = rgb(22, 30, 46);
+        let hover = rgb(30, 41, 62);
+        let border = rgb(42, 56, 82);
+        t.background = bg;
+        t.terminal_panel_background = bg;
+        t.header_background = surface;
+        t.title_bar_background = surface;
+        t.sidebar_background = surface;
+        t.session_background = elevated;
+        t.session_hover_background = hover;
+        t.session_selected_background = rgb(36, 52, 78);
+        t.tab_background = elevated;
+        t.tab_hover_background = hover;
+        t.tab_selected_background = rgb(36, 52, 78);
+        t.button_hover_background = hover;
+        t.button_active_background = rgb(40, 54, 80);
+        t.border = border;
+        t.border_subtle = rgb(28, 38, 58);
+        t.header_button_hover_background = hover;
+        t.header_button_active_background = rgb(40, 54, 80);
+        t.code_review_background = bg;
+        t.code_review_header_background = surface;
+        t.code_review_sidebar_background = surface;
+        t.code_review_card_background = elevated;
+        t
+    }
+
+    pub fn high_contrast() -> Self {
+        let mut t = Self::monochrome_black();
+        t.name = "High Contrast".to_string();
+        t.text_primary = COLOR_WHITE;
+        t.foreground = COLOR_WHITE;
+        t.text_secondary = COLOR_WHITE;
+        t.border = rgb(110, 110, 125);
+        t.border_subtle = rgb(85, 85, 100);
+        t.cursor = COLOR_WHITE;
+        t
+    }
+
+    pub fn from_name(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "obsidian zinc" | "obsidian" => Self::obsidian_zinc(),
+            "midnight slate" | "midnight" | "slate" => Self::midnight_slate(),
+            "high contrast" | "contrast" => Self::high_contrast(),
+            _ => Self::monochrome_black(),
+        }
     }
 
     pub fn clear_color_linear(&self) -> (f64, f64, f64, f64) {
@@ -548,6 +636,118 @@ impl Theme {
                 ButtonName::Settings => self.settings_button_active,
                 _ => self.button_active_background,
             },
+        }
+    }
+
+    // INFO: Reads the active RGBA color for a semantic ColorToken.
+    pub fn color_for_token(&self, token: crate::color::ColorToken) -> [f32; 4] {
+        use crate::color::ColorToken;
+        match token {
+            ColorToken::Background => self.background,
+            ColorToken::Foreground => self.foreground,
+            ColorToken::Accent => self.accent,
+            ColorToken::SidebarBackground => self.sidebar_background,
+            ColorToken::HeaderBackground => self.header_background,
+            ColorToken::TitleBarBackground => self.title_bar_background,
+            ColorToken::TerminalBackground => self.terminal_panel_background,
+            ColorToken::EditorBackground => self.editor_panel_background,
+            ColorToken::CodeReviewBackground => self.code_review_background,
+            ColorToken::SelectionBackground => self.selection_background,
+            ColorToken::TextPrimary => self.text_primary,
+            ColorToken::TextSecondary => self.text_secondary,
+            ColorToken::TextMuted => self.text_muted,
+            ColorToken::Success => self.success_foreground,
+            ColorToken::Warning => self.warning_foreground,
+            ColorToken::Danger => self.danger,
+            ColorToken::DiffAdded => self.green,
+            ColorToken::DiffModified => self.yellow,
+            ColorToken::DiffDeleted => self.red,
+            ColorToken::DiffRenamed => self.blue,
+            ColorToken::SyntaxKeyword => self.accent,
+            ColorToken::SyntaxString => akssora_theme::DEFAULT_SYNTAX_STRING,
+            ColorToken::SyntaxNumber => akssora_theme::DEFAULT_SYNTAX_NUMBER,
+            ColorToken::SyntaxType => akssora_theme::DEFAULT_SYNTAX_TYPE,
+            ColorToken::SyntaxComment => self.text_muted,
+        }
+    }
+
+    // INFO: Applies user ColorOverrides from akssora-theme onto this Theme instance.
+    pub fn apply_overrides(&mut self, overrides: &crate::color::ColorOverrides) {
+        use crate::color::ColorToken;
+        if let Some(c) = overrides.get(ColorToken::Background) {
+            self.background = c;
+            self.editor_panel_background = c;
+            self.settings_panel_background = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::Foreground) {
+            self.foreground = c;
+            self.terminal_panel_foreground = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::Accent) {
+            self.accent = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::SidebarBackground) {
+            self.sidebar_background = c;
+            self.sidebar_panel_background = c;
+            self.file_explorer_panel_background = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::HeaderBackground) {
+            self.header_background = c;
+            self.header_panel_background = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::TitleBarBackground) {
+            self.title_bar_background = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::TerminalBackground) {
+            self.terminal_panel_background = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::EditorBackground) {
+            self.editor_panel_background = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::CodeReviewBackground) {
+            self.code_review_background = c;
+            self.code_review_panel_background = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::SelectionBackground) {
+            self.selection_background = c;
+            self.session_selected_background = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::TextPrimary) {
+            self.text_primary = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::TextSecondary) {
+            self.text_secondary = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::TextMuted) {
+            self.text_muted = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::Success) {
+            self.success_foreground = c;
+            self.green = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::Warning) {
+            self.warning_foreground = c;
+            self.yellow = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::Danger) {
+            self.danger = c;
+            self.danger_foreground = c;
+            self.red = c;
+        }
+        if let Some(c) = overrides.get(ColorToken::DiffAdded) {
+            self.green = c;
+            self.diff_add_green_background = [c[0] * 0.12, c[1] * 0.12, c[2] * 0.12, 1.0];
+        }
+        if let Some(c) = overrides.get(ColorToken::DiffModified) {
+            self.yellow = c;
+            self.diff_modified_yellow_background = [c[0] * 0.12, c[1] * 0.12, c[2] * 0.12, 1.0];
+        }
+        if let Some(c) = overrides.get(ColorToken::DiffDeleted) {
+            self.red = c;
+            self.diff_delete_red_background = [c[0] * 0.12, c[1] * 0.12, c[2] * 0.12, 1.0];
+        }
+        if let Some(c) = overrides.get(ColorToken::DiffRenamed) {
+            self.blue = c;
         }
     }
 }

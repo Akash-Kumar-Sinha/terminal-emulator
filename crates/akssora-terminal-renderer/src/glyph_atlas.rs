@@ -23,10 +23,15 @@ pub struct GlyphAtlas {
     pub bind_group: wgpu::BindGroup,
     pub solid_uv: [f32; 2],
     pub circle_uv: [[f32; 2]; 2],
-    cache: HashMap<(char, bool, bool, u32), Option<GlyphInfo>>,
+    cache: HashMap<(char, bool, bool, u32, u32), Option<GlyphInfo>>,
+    ascii_cache: [Option<Option<GlyphInfo>>; 128],
+    ascii_size_key: u32,
+    ascii_font_id: u32,
     pack_x: u32,
     pack_y: u32,
     shelf_h: u32,
+    cache_hits: u64,
+    cache_misses: u64,
 }
 
 impl GlyphAtlas {
@@ -120,9 +125,14 @@ impl GlyphAtlas {
             solid_uv,
             circle_uv: [[0.0, 0.0], [0.0, 0.0]],
             cache: HashMap::new(),
+            ascii_cache: [None; 128],
+            ascii_size_key: 0,
+            ascii_font_id: u32::MAX,
             pack_x: 2,
             pack_y: 0,
             shelf_h: 0,
+            cache_hits: 0,
+            cache_misses: 0,
         };
         atlas.bake_circle(queue);
         atlas
@@ -200,56 +210,103 @@ impl GlyphAtlas {
         italic: bool,
     ) -> Option<GlyphInfo> {
         let size_key = (fonts.size() * 100.0).round() as u32;
-        if let Some(cached) = self.cache.get(&(ch, bold, italic, size_key)) {
+        let font_id = fonts.font_id();
+        let is_ascii_fast = if (ch as u32) < 128 && !bold && !italic {
+            if self.ascii_size_key == 0 {
+                self.ascii_size_key = size_key;
+                self.ascii_font_id = font_id;
+            }
+            size_key == self.ascii_size_key && font_id == self.ascii_font_id
+        } else {
+            false
+        };
+        if is_ascii_fast {
+            if let Some(cached) = self.ascii_cache[ch as usize] {
+                self.cache_hits += 1;
+                return cached;
+            }
+        } else if let Some(cached) = self.cache.get(&(ch, bold, italic, size_key, font_id)) {
+            self.cache_hits += 1;
             return *cached;
         }
+        self.cache_misses += 1;
 
         let info = match fonts.rasterize(ch, bold, italic) {
-            Some(raster) => match self.pack(raster.width, raster.height) {
-                Some((x, y)) => {
-                    queue.write_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &self.texture,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d { x, y, z: 0 },
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        &raster.coverage,
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(raster.width),
-                            rows_per_image: Some(raster.height),
-                        },
-                        wgpu::Extent3d {
-                            width: raster.width,
-                            height: raster.height,
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                    let atlas = ATLAS_SIZE as f32;
-                    Some(GlyphInfo {
-                        uv_min: [x as f32 / atlas, y as f32 / atlas],
-                        uv_max: [
-                            (x + raster.width) as f32 / atlas,
-                            (y + raster.height) as f32 / atlas,
-                        ],
-                        width: raster.width as f32,
-                        height: raster.height as f32,
-                        bearing_left: raster.bearing_left,
-                        bearing_top: raster.bearing_top,
-                    })
+            Some(raster) => {
+                let packed = self.pack(raster.width, raster.height).or_else(|| {
+                    // INFO: Evict and reset shelf packer if atlas fills up so new glyphs continue rendering.
+                    self.evict_and_reset(queue);
+                    self.pack(raster.width, raster.height)
+                });
+                match packed {
+                    Some((x, y)) => {
+                        queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &self.texture,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d { x, y, z: 0 },
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            &raster.coverage,
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0,
+                                bytes_per_row: Some(raster.width),
+                                rows_per_image: Some(raster.height),
+                            },
+                            wgpu::Extent3d {
+                                width: raster.width,
+                                height: raster.height,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                        let atlas = ATLAS_SIZE as f32;
+                        Some(GlyphInfo {
+                            uv_min: [x as f32 / atlas, y as f32 / atlas],
+                            uv_max: [
+                                (x + raster.width) as f32 / atlas,
+                                (y + raster.height) as f32 / atlas,
+                            ],
+                            width: raster.width as f32,
+                            height: raster.height as f32,
+                            bearing_left: raster.bearing_left,
+                            bearing_top: raster.bearing_top,
+                        })
+                    }
+                    None => None,
                 }
-                None => None,
-            },
+            }
             None => None,
         };
 
-        self.cache.insert((ch, bold, italic, size_key), info);
+        if is_ascii_fast {
+            self.ascii_cache[ch as usize] = Some(info);
+        } else {
+            self.cache
+                .insert((ch, bold, italic, size_key, font_id), info);
+        }
         info
+    }
+
+    fn evict_and_reset(&mut self, queue: &wgpu::Queue) {
+        self.clear_cache();
+        // Re-reserve the 1x1 solid pixel and 64x64 circle at the start of the atlas
+        self.pack_x = 2;
+        self.pack_y = 0;
+        self.shelf_h = 0;
+        self.bake_circle(queue);
+    }
+
+    pub fn stats(&self) -> (u64, u64, f32) {
+        let used_rows = (self.pack_y + self.shelf_h) as f32;
+        let util = (used_rows / ATLAS_SIZE as f32).clamp(0.0, 1.0);
+        (self.cache_hits, self.cache_misses, util)
     }
 
     pub fn clear_cache(&mut self) {
         self.cache.clear();
+        self.ascii_cache = [None; 128];
+        self.ascii_size_key = 0;
+        self.ascii_font_id = u32::MAX;
         self.pack_x = 2;
         self.pack_y = 0;
         self.shelf_h = 0;

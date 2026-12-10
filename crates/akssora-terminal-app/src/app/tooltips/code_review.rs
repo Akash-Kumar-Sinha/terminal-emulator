@@ -171,6 +171,41 @@ pub fn check_code_review_tooltip(
                 None,
                 target_rect,
             )),
+            CodeReviewAction::ToggleFileReviewed(_) => Some(Tooltip::for_target(
+                "Mark File as Reviewed (Alt+R)",
+                None,
+                target_rect,
+            )),
+            CodeReviewAction::ToggleWhitespace => Some(Tooltip::for_target(
+                "Toggle Whitespace Characters (Alt+W)",
+                None,
+                target_rect,
+            )),
+            CodeReviewAction::ToggleDiffMode => Some(Tooltip::for_target(
+                "Switch Unified / Split Diff (Alt+D)",
+                None,
+                target_rect,
+            )),
+            CodeReviewAction::ToggleContextPanel => Some(Tooltip::for_target(
+                "Toggle Review Context Drawer",
+                None,
+                target_rect,
+            )),
+            CodeReviewAction::NextFile => Some(Tooltip::for_target(
+                "Next Changed File (Alt+Down)",
+                None,
+                target_rect,
+            )),
+            CodeReviewAction::PrevFile => Some(Tooltip::for_target(
+                "Previous Changed File (Alt+Up)",
+                None,
+                target_rect,
+            )),
+            CodeReviewAction::Refresh => Some(Tooltip::for_target(
+                "Refresh Git Changes",
+                None,
+                target_rect,
+            )),
             CodeReviewAction::SelectFile(_) | CodeReviewAction::SelectTreeFile { .. } => None,
             _ => None,
         }

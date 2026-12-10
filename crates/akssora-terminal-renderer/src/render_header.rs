@@ -111,14 +111,25 @@ pub fn render_header_bar(
         screen_h,
     );
     let qs_text_y = qs_y + (qs_h - cell_h) * 0.5;
+    {
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        akssora_icons::SearchIcon::draw(
+            &mut sink,
+            qs_x + 15.0,
+            qs_y + qs_h * 0.5,
+            1.1,
+            [0.48, 0.48, 0.54, 1.0],
+        );
+    }
     renderer.render_text(
         queue,
         fonts,
         verts,
-        akssora_icons::SearchIcon::HEADER_LABEL,
-        qs_x + 10.0,
+        "Search files",
+        qs_x + 26.0,
         qs_text_y,
-        qs_w - 20.0,
+        qs_w - 36.0,
         theme.text_secondary,
         false,
         screen_w,
@@ -139,6 +150,47 @@ pub fn render_header_bar(
         screen_w,
         screen_h,
     );
+
+    // 2.3 Git Intelligence (GitLens) sidebar toggle button
+    {
+        let (gx, gy, gw, gh) = header.git_intel_button_rect(screen_w);
+        let is_hovered = header.hovered_item == Some(HeaderItem::GitIntelligence);
+        let is_active = header.is_git_intel_active;
+        if is_hovered || is_active {
+            let bg = if is_active {
+                theme.session_selected_background
+            } else {
+                theme.header_button_hover_background
+            };
+            crate::quad::push_rounded_rect(
+                verts,
+                gx,
+                gy,
+                gx + gw,
+                gy + gh,
+                4.0,
+                circle_uv,
+                solid_uv,
+                bg,
+                screen_w,
+                screen_h,
+            );
+        }
+        let icon_col = if is_active || is_hovered {
+            theme.text_primary
+        } else {
+            theme.header_icon
+        };
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        akssora_icons::GitHistoryIcon::draw(
+            &mut sink,
+            gx + gw * 0.5,
+            gy + gh * 0.5,
+            13.0,
+            icon_col,
+        );
+    }
 
     // 3. Single permanent Settings button in the corner (next to window control buttons)
     crate::render_settings_button(
@@ -176,7 +228,7 @@ pub fn render_header_bar(
                 let is_active = i == tab_manager.active_index();
                 let is_hovered = header.hovered_item == Some(HeaderItem::Tab(i));
 
-                // Tab pill background
+                // Tab pill background (borderless rounded surface)
                 let tab_bg = if is_active {
                     theme.tab_selected_background
                 } else if is_hovered {
@@ -185,32 +237,77 @@ pub fn render_header_bar(
                     theme.tab_background
                 };
 
-                push_quad(
+                crate::quad::push_rounded_rect(
                     verts,
                     tx,
                     ty,
                     tx + tw,
                     ty + th,
-                    solid_uv,
+                    5.0,
+                    circle_uv,
                     solid_uv,
                     tab_bg,
                     screen_w,
                     screen_h,
                 );
 
+                // Subtle active indicator pill on left edge (borderless)
+                if is_active {
+                    crate::quad::push_rounded_rect(
+                        verts,
+                        tx + 2.0,
+                        ty + 6.0,
+                        tx + 4.5,
+                        ty + th - 6.0,
+                        1.25,
+                        circle_uv,
+                        solid_uv,
+                        theme.accent,
+                        screen_w,
+                        screen_h,
+                    );
+                }
+
+                // Native vector tab kind icon
+                let icon_col = if is_active {
+                    theme.text_primary
+                } else {
+                    theme.text_secondary
+                };
+                {
+                    let mut sink = crate::icon_sink::VertexIconSink::new(
+                        verts, solid_uv, circle_uv, screen_w, screen_h,
+                    );
+                    draw_titlebar_tab_icon(
+                        &mut sink,
+                        &tab.kind,
+                        tx + 14.0,
+                        ty + th * 0.5,
+                        11.0,
+                        icon_col,
+                    );
+                }
+
                 let split_count = split_trees
                     .get(&tab.id)
                     .map(|t| t.all_leaf_ids().len())
                     .unwrap_or(0);
-                let title_text = if split_count > 1 {
+                let raw_title = if split_count > 1 {
                     format!("{} [{}]", tab.display_name(), split_count)
                 } else {
                     tab.display_name().to_string()
                 };
 
-                let text_x = tx + 8.0;
+                let text_x = tx + 24.0;
                 let text_y = ty + (th - cell_h) / 2.0;
-                let text_w = (tw - 32.0).max(10.0);
+                let text_w = (tw - 48.0).max(8.0);
+                let char_limit = (text_w / fonts.cell_w.max(1.0)).floor() as usize;
+                let title_text = if raw_title.chars().count() > char_limit && char_limit > 3 {
+                    let truncated: String = raw_title.chars().take(char_limit - 3).collect();
+                    format!("{truncated}...")
+                } else {
+                    raw_title
+                };
                 let text_col = if is_active {
                     theme.text_primary
                 } else {
@@ -225,7 +322,7 @@ pub fn render_header_bar(
                     text_y,
                     text_w,
                     text_col,
-                    false,
+                    is_active,
                     screen_w,
                     screen_h,
                 );
@@ -258,24 +355,16 @@ pub fn render_header_bar(
                     } else {
                         theme.text_muted
                     };
-                    if let Some(info) =
-                        renderer.glyph(queue, fonts, akssora_icons::CloseIcon::CHAR, false, false)
-                    {
-                        let gx = cx + (cw - info.width) / 2.0;
-                        let gy = cy + (ch - info.height) / 2.0;
-                        push_quad(
-                            verts,
-                            gx,
-                            gy,
-                            gx + info.width,
-                            gy + info.height,
-                            info.uv_min,
-                            info.uv_max,
-                            close_col,
-                            screen_w,
-                            screen_h,
-                        );
-                    }
+                    let mut sink = crate::icon_sink::VertexIconSink::new(
+                        verts, solid_uv, circle_uv, screen_w, screen_h,
+                    );
+                    akssora_icons::CloseIcon::draw(
+                        &mut sink,
+                        cx + cw * 0.5,
+                        cy + ch * 0.5,
+                        1.2,
+                        close_col,
+                    );
                 }
             }
         }
@@ -284,14 +373,15 @@ pub fn render_header_bar(
         let (nx, ny, nw, nh) = header.new_tab_rect(tab_manager.len(), screen_w);
         let is_new_hovered = header.hovered_item == Some(HeaderItem::NewTab);
         if is_new_hovered {
-            push_quad(
+            crate::quad::push_rounded_rect(
                 verts,
                 nx,
                 ny,
                 nx + nw,
                 ny + nh,
-                circle_uv[0],
-                circle_uv[1],
+                5.0,
+                circle_uv,
+                solid_uv,
                 theme.header_button_hover_background,
                 screen_w,
                 screen_h,
@@ -302,22 +392,38 @@ pub fn render_header_bar(
         } else {
             theme.text_secondary
         };
-        if let Some(info) = renderer.glyph(queue, fonts, akssora_icons::AddIcon::CHAR, false, false)
-        {
-            let gx = nx + (nw - info.width) / 2.0;
-            let gy = ny + (nh - info.height) / 2.0;
-            push_quad(
-                verts,
-                gx,
-                gy,
-                gx + info.width,
-                gy + info.height,
-                info.uv_min,
-                info.uv_max,
-                new_col,
-                screen_w,
-                screen_h,
-            );
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        akssora_icons::AddIcon::draw(&mut sink, nx + nw * 0.5, ny + nh * 0.5, 1.3, new_col);
+    }
+}
+
+fn draw_titlebar_tab_icon<S: akssora_icons::IconSink>(
+    sink: &mut S,
+    kind: &akssora_terminal_ui::TabKind,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    color: [f32; 4],
+) {
+    match kind {
+        akssora_terminal_ui::TabKind::Terminal => {
+            akssora_icons::TerminalSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::Editor { .. } => {
+            akssora_icons::EditorSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::CodeReview { .. } => {
+            akssora_icons::CodeReviewSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::ApiTesting { .. } => {
+            akssora_icons::ApiTestingSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::PluginManagement => {
+            akssora_icons::PluginSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::Settings => {
+            akssora_icons::SettingsSessionIcon::draw(sink, cx, cy, size, color);
         }
     }
 }

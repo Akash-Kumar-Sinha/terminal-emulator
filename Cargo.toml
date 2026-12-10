@@ -12,8 +12,6 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 authors = ["Akash Kumar Sinha <aks.krsinha@gmail.com>"]
-repository = "https://github.com/Akash-Kumar-Sinha/akssora"
-description = "A GPU-accelerated terminal emulator written in Rust"
 
 [workspace.dependencies]
 anyhow = "1"
@@ -23,13 +21,17 @@ pathfinder_geometry = "0.5"
 pollster = "0.4.0"
 portable-pty = "0.9.0"
 rand = "0.10.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 vte = "0.15"
+unicode-width = "0.2"
 wgpu = "29.0.3"
 winit = "0.30.13"
 ropey = "1.6.1"
 rayon = "1.10"
 
 # Internal workspace crates - Terminal core subsystem
+akssora-theme = { path = "crates/akssora-theme" }
 akssora-icons = { path = "crates/akssora-icons" }
 akssora-terminal-config = { path = "crates/akssora-terminal-config" }
 akssora-terminal-pty = { path = "crates/akssora-terminal-pty" }
@@ -39,13 +41,8 @@ akssora-terminal-core = { path = "crates/akssora-terminal-core" }
 akssora-terminal-input = { path = "crates/akssora-terminal-input" }
 akssora-terminal-ui = { path = "crates/akssora-terminal-ui" }
 akssora-terminal-renderer = { path = "crates/akssora-terminal-renderer" }
-akssora-terminal-app = { path = "crates/akssora-terminal-app" }
 
-# Internal workspace crates - Future feature extensions
+# Internal workspace crates - Feature modules
 akssora-editor = { path = "crates/akssora-editor" }
 akssora-file-explorer = { path = "crates/akssora-file-explorer" }
 akssora-git = { path = "crates/akssora-git" }
-akssora-plugin = { path = "crates/akssora-plugin" }
-akssora-extensions = { path = "crates/akssora-extensions" }
-akssora-api-testing = { path = "crates/akssora-api-testing" }
-akssora-lang-tools = { path = "crates/akssora-lang-tools" }

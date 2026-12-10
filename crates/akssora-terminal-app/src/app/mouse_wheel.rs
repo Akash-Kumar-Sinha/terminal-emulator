@@ -27,6 +27,47 @@ impl App {
             return;
         }
 
+        // 0.5 Mouse wheel inside Settings view
+        let is_settings = self
+            .tab_manager
+            .active_tab()
+            .map(|t| matches!(t.kind, TabKind::Settings))
+            .unwrap_or(false);
+        if is_settings && mx >= sb_w + exp_w {
+            let (_, win_h) = self.state.as_ref().map(|s| s.size()).unwrap_or((1000, 700));
+            let ui_cell_h = self.ui_fonts.as_ref().map(|f| f.cell_h).unwrap_or(18.0);
+            let ws_h = (win_h as f32 - self.header.height).max(0.0);
+            let max_vis = akssora_terminal_ui::SettingsView::max_visible_rows(
+                self.header.height,
+                ws_h,
+                ui_cell_h,
+            );
+            let total_rows = if self.settings_ui.active_tab
+                == akssora_terminal_ui::SettingsTab::Keyboard
+                && self.settings_ui.search_query.trim().is_empty()
+            {
+                akssora_terminal_config::Action::ALL.len()
+            } else {
+                akssora_terminal_ui::SettingsView::build_rows(
+                    self.settings_ui.active_tab,
+                    &self.config,
+                    &self.settings_ui.search_query,
+                )
+                .len()
+            };
+            let max_offset = total_rows.saturating_sub(max_vis);
+            if lines > 0.0 {
+                self.settings_ui.scroll_offset = self.settings_ui.scroll_offset.saturating_sub(1);
+            } else if lines < 0.0 {
+                self.settings_ui.scroll_offset =
+                    (self.settings_ui.scroll_offset + 1).min(max_offset);
+            }
+            if let Some(window) = self.window.as_ref() {
+                window.request_redraw();
+            }
+            return;
+        }
+
         // 1. Mouse wheel inside file explorer
         if self.explorer.is_expanded && mx >= sb_w && mx <= sb_w + exp_w {
             let (_, win_h) = self.state.as_ref().map(|s| s.size()).unwrap_or((1000, 700));
@@ -42,6 +83,27 @@ impl App {
                 window.request_redraw();
             }
             return;
+        }
+
+        // 1.5 Mouse wheel inside right-hand Git Sidebar
+        if self.git_intel.is_open {
+            let (win_w, win_h) = self.state.as_ref().map(|s| s.size()).unwrap_or((1000, 700));
+            let win_w = win_w as f32;
+            let win_h = win_h as f32;
+            let git_x = (win_w - self.git_intel.width).max(sb_w + exp_w);
+            let top_offset = self.header.height;
+            if mx >= git_x && mx <= win_w && my >= top_offset {
+                let viewport_h =
+                    (win_h - top_offset - akssora_terminal_ui::GitIntelligenceUi::HEADER_HEIGHT)
+                        .max(0.0);
+                let max_scroll = self.git_intel.max_sidebar_scroll(viewport_h);
+                self.git_intel.scroll_y =
+                    (self.git_intel.scroll_y - lines * 24.0).clamp(0.0, max_scroll);
+                if let Some(window) = self.window.as_ref() {
+                    window.request_redraw();
+                }
+                return;
+            }
         }
 
         // 2. Mouse wheel inside active Code Review panel
@@ -142,7 +204,7 @@ impl App {
                 let gutter_w = if doc.line_numbers
                     && doc.line_number_mode != akssora_terminal_config::LineNumberMode::Off
                 {
-                    48.0
+                    64.0
                 } else {
                     0.0
                 };

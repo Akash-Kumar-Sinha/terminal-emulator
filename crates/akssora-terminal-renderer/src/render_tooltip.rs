@@ -63,27 +63,27 @@ pub fn render_tooltip(
         return;
     }
 
-    // INFO: Tooltip design: 4px rounded container with 1px subtle border
+    // INFO: Borderless elevated tooltip surface with subtle drop shadow
+    crate::quad::push_rounded_rect(
+        verts,
+        tx + 2.0,
+        ty + 3.0,
+        tx + tw + 2.0,
+        ty + th + 3.0,
+        5.0,
+        [[solid_uv[0], solid_uv[1]]; 2],
+        solid_uv,
+        [0.0, 0.0, 0.0, 0.28],
+        screen_w,
+        screen_h,
+    );
     crate::quad::push_rounded_rect(
         verts,
         tx,
         ty,
         tx + tw,
         ty + th,
-        4.0,
-        [[solid_uv[0], solid_uv[1]]; 2],
-        solid_uv,
-        theme.tooltip_border,
-        screen_w,
-        screen_h,
-    );
-    crate::quad::push_rounded_rect(
-        verts,
-        tx + 1.0,
-        ty + 1.0,
-        tx + tw - 1.0,
-        ty + th - 1.0,
-        3.0,
+        5.0,
         [[solid_uv[0], solid_uv[1]]; 2],
         solid_uv,
         theme.tooltip_background,

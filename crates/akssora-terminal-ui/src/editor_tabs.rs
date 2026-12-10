@@ -24,6 +24,7 @@ pub enum EditorTabTarget {
     TogglePreview,
     ToggleSplitPreview,
     ToggleInlineDiff,
+    ToggleBlame,
 }
 
 // INFO: Toolbar action buttons available for editor files.
@@ -33,6 +34,7 @@ pub enum EditorToolbarAction {
     TogglePreview,
     ToggleSplitPreview,
     ToggleInlineDiff,
+    ToggleBlame,
 }
 
 // INFO: Resolves an expressive Unicode icon for a given file name or extension.
@@ -127,7 +129,8 @@ impl EditorTabBar {
             EditorToolbarAction::ToggleInlineDiff => 0.0,
             EditorToolbarAction::ToggleSplitPreview => btn_w + 4.0,
             EditorToolbarAction::TogglePreview => (btn_w + 4.0) * 2.0,
-            EditorToolbarAction::FormatDocument => (btn_w + 4.0) * 3.0,
+            EditorToolbarAction::ToggleBlame => (btn_w + 4.0) * 3.0,
+            EditorToolbarAction::FormatDocument => (btn_w + 4.0) * 4.0,
         };
 
         let x = (ws_x + ws_w - right_margin - btn_w - offset).max(ws_x);
@@ -149,6 +152,7 @@ impl EditorTabBar {
             EditorToolbarAction::ToggleInlineDiff,
             EditorToolbarAction::ToggleSplitPreview,
             EditorToolbarAction::TogglePreview,
+            EditorToolbarAction::ToggleBlame,
         ];
         for action in actions {
             let (bx, by, bw, bh) = Self::toolbar_rect(action, ws_x, ws_y, ws_w);
@@ -189,6 +193,9 @@ impl EditorTabBar {
             match action {
                 EditorToolbarAction::ToggleInlineDiff => {
                     return Some(EditorTabTarget::ToggleInlineDiff);
+                }
+                EditorToolbarAction::ToggleBlame => {
+                    return Some(EditorTabTarget::ToggleBlame);
                 }
                 EditorToolbarAction::TogglePreview if show_markdown_toolbar => {
                     return Some(EditorTabTarget::TogglePreview);

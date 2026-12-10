@@ -50,6 +50,11 @@ pub(crate) fn check_editor_tooltip(
                     .map(String::from);
                 Some(Tooltip::for_target("Toggle Inline Diff", sc, rect))
             }
+            akssora_terminal_ui::EditorToolbarAction::ToggleBlame => Some(Tooltip::for_target(
+                "Toggle Inline Git Blame",
+                Some("Ctrl+Alt+B".to_string()),
+                rect,
+            )),
         }
     } else if let Some(_close_idx) = app.editor_hovered_close {
         let rect = (mx - 10.0, my - 10.0, 20.0, 20.0);

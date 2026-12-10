@@ -26,7 +26,7 @@ pub fn pixel_to_grid_cell(
     let rel_y = (py - block.y - MARGIN).max(0.0);
 
     let grid = block.shell.grid();
-    let lines_count = grid.visible_lines().len();
+    let lines_count = grid.visible_line_count();
     let cols_count = grid.cols();
 
     let y_offset = if block.bottom_up && block.shell.scroll_offset() == 0 {
@@ -79,7 +79,7 @@ impl App {
     // INFO: Selects all visible text on the active terminal grid.
     pub fn select_all_in_active(&mut self) {
         if let Some(block) = self.active_block_mut() {
-            let rows = block.shell.grid().visible_lines().len();
+            let rows = block.shell.grid().visible_line_count();
             let cols = block.shell.grid().cols();
             if rows > 0 && cols > 0 {
                 block.shell.set_selection(Some(SelectionRange::new(

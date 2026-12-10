@@ -69,6 +69,19 @@ impl ContextMenu {
         (self.x, self.y, self.width, self.total_height())
     }
 
+    // INFO: Clamps menu position so it never overflows the window bounds.
+    pub fn clamped_bounds(&self, screen_w: f32, screen_h: f32) -> (f32, f32, f32, f32) {
+        let mh = self.total_height();
+        let max_x = (screen_w - self.width - 8.0).max(8.0);
+        let max_y = (screen_h - mh - 8.0).max(8.0);
+        (
+            self.x.clamp(8.0, max_x),
+            self.y.clamp(8.0, max_y),
+            self.width,
+            mh,
+        )
+    }
+
     pub fn contains(&self, mx: f32, my: f32) -> bool {
         let (x, y, w, h) = self.bounds();
         mx >= x && mx <= x + w && my >= y && my <= y + h

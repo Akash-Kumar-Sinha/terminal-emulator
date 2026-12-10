@@ -122,23 +122,6 @@ pub fn render_markdown_preview(
                         screen_w,
                         screen_h,
                     );
-
-                    // Underline rule for H1 and H2
-                    if is_major {
-                        let rule_y = cur_y + heading_h + 2.0;
-                        push_quad(
-                            verts,
-                            prev_x + pad_x,
-                            rule_y,
-                            prev_x + prev_w - pad_x,
-                            rule_y + 1.0,
-                            solid_uv,
-                            solid_uv,
-                            theme.border_subtle,
-                            screen_w,
-                            screen_h,
-                        );
-                    }
                 }
                 cur_y += heading_h + (if is_major { 8.0 } else { 4.0 });
             }
@@ -417,23 +400,23 @@ pub fn render_markdown_preview(
                             );
                         }
 
-                        // Divider rule below header
-                        push_quad(
-                            verts,
-                            prev_x + pad_x,
-                            cur_y + row_h,
-                            prev_x + pad_x + max_text_w,
-                            cur_y + row_h + 1.0,
-                            solid_uv,
-                            solid_uv,
-                            theme.border,
-                            screen_w,
-                            screen_h,
-                        );
-
-                        // Data rows
+                        // Data rows (alternating surface contrast instead of row borders)
                         for (r_idx, row) in rows.iter().enumerate() {
                             let row_y = cur_y + (r_idx + 1) as f32 * row_h;
+                            if r_idx % 2 == 1 {
+                                push_quad(
+                                    verts,
+                                    prev_x + pad_x,
+                                    row_y,
+                                    prev_x + pad_x + max_text_w,
+                                    row_y + row_h,
+                                    solid_uv,
+                                    solid_uv,
+                                    theme.session_background,
+                                    screen_w,
+                                    screen_h,
+                                );
+                            }
                             for (col_idx, cell_text) in row.iter().enumerate() {
                                 if col_idx < col_count {
                                     let cell_x = prev_x + pad_x + col_idx as f32 * col_w + 6.0;
@@ -452,41 +435,13 @@ pub fn render_markdown_preview(
                                     );
                                 }
                             }
-                            // Row bottom border
-                            push_quad(
-                                verts,
-                                prev_x + pad_x,
-                                row_y + row_h,
-                                prev_x + pad_x + max_text_w,
-                                row_y + row_h + 1.0,
-                                solid_uv,
-                                solid_uv,
-                                theme.border_subtle,
-                                screen_w,
-                                screen_h,
-                            );
                         }
                     }
                     cur_y += table_h + 10.0;
                 }
             }
             MarkdownBlock::ThematicBreak => {
-                cur_y += 6.0;
-                if cur_y >= prev_y && cur_y <= view_bottom {
-                    push_quad(
-                        verts,
-                        prev_x + pad_x,
-                        cur_y,
-                        prev_x + prev_w - pad_x,
-                        cur_y + 1.0,
-                        solid_uv,
-                        solid_uv,
-                        theme.border_subtle,
-                        screen_w,
-                        screen_h,
-                    );
-                }
-                cur_y += 8.0;
+                cur_y += 14.0;
             }
             MarkdownBlock::RawHtml(html) => {
                 if cur_y + cell_h >= prev_y && cur_y <= view_bottom {

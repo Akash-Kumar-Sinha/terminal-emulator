@@ -11,13 +11,15 @@ pub mod chip;
 pub mod cursor;
 pub mod gutter;
 pub mod scrollbars;
+pub mod syntax;
 
 use chip::render_inline_diff_chip;
 use cursor::render_editor_cursor;
 use gutter::{render_git_gutter_indicator, render_line_number};
 use scrollbars::render_editor_scrollbars;
+use syntax::render_syntax_highlighted_line;
 
-pub const GUTTER_WIDTH: f32 = 48.0;
+pub const GUTTER_WIDTH: f32 = 64.0;
 
 // INFO: Renders the standard text / code source editor with line numbers, cursor, selections, and pill scrollbars.
 #[allow(clippy::too_many_arguments)]
@@ -82,18 +84,6 @@ pub fn render_source_editor_view(
             solid_uv,
             solid_uv,
             theme.sidebar_background,
-            screen_w,
-            screen_h,
-        );
-        push_quad(
-            verts,
-            src_x + gutter_w - 1.0,
-            src_y,
-            src_x + gutter_w,
-            src_y + editor_content_h,
-            solid_uv,
-            solid_uv,
-            theme.border_subtle,
             screen_w,
             screen_h,
         );
@@ -248,7 +238,8 @@ pub fn render_source_editor_view(
                         .collect();
                     vis_rendered_len = display_text.chars().count();
                     if !display_text.is_empty() {
-                        renderer.render_text(
+                        render_syntax_highlighted_line(
+                            renderer,
                             queue,
                             fonts,
                             verts,
@@ -256,11 +247,35 @@ pub fn render_source_editor_view(
                             text_x,
                             text_y,
                             max_text_w,
-                            theme.foreground,
-                            false,
+                            theme,
                             screen_w,
                             screen_h,
                         );
+                    }
+                    if let Some((mr, mc)) =
+                        akssora_editor::find_matching_bracket(&doc.buffer, cursor_row, cursor_col)
+                    {
+                        let bracket_col = [theme.accent[0], theme.accent[1], theme.accent[2], 0.22];
+                        for (br, bc) in [(cursor_row, cursor_col), (mr, mc)] {
+                            if br == vr.logical_row && bc >= vr.char_start && bc < vr.char_end {
+                                let bx = text_x + (bc - vr.char_start) as f32 * cell_w;
+                                if bx + cell_w <= text_x + max_text_w {
+                                    crate::quad::push_rounded_rect(
+                                        verts,
+                                        bx,
+                                        line_y + 1.0,
+                                        bx + cell_w,
+                                        line_y + line_h - 1.0,
+                                        3.0,
+                                        circle_uv,
+                                        solid_uv,
+                                        bracket_col,
+                                        screen_w,
+                                        screen_h,
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -381,10 +396,79 @@ pub fn render_source_editor_view(
                     }
                 }
 
-                // Text Glyphs with horizontal scroll slicing
+                // Text Glyphs with horizontal scroll slicing, indentation guides, and search match highlights
                 let mut line_rendered_len = 0;
                 if let Some(line_content) = doc.buffer.get_line(line_idx) {
                     let clean_line = line_content.trim_end_matches(['\r', '\n']);
+
+                    // Subtle vertical indentation guides on leading whitespace
+                    let tab_w = doc.tab_size.max(2);
+                    let leading_spaces = clean_line.chars().take_while(|c| *c == ' ').count();
+                    let guide_col = [
+                        theme.text_muted[0],
+                        theme.text_muted[1],
+                        theme.text_muted[2],
+                        0.12,
+                    ];
+                    let mut indent_col = tab_w;
+                    while indent_col <= leading_spaces {
+                        if indent_col >= doc.scroll_col {
+                            let gx = text_x + (indent_col - doc.scroll_col) as f32 * cell_w;
+                            if gx + 1.0 < text_x + max_text_w {
+                                push_quad(
+                                    verts,
+                                    gx,
+                                    line_y,
+                                    gx + 1.0,
+                                    line_y + line_h,
+                                    solid_uv,
+                                    solid_uv,
+                                    guide_col,
+                                    screen_w,
+                                    screen_h,
+                                );
+                            }
+                        }
+                        indent_col += tab_w;
+                    }
+
+                    // Search match highlights when find bar is open
+                    if doc.search.is_open && !doc.search.matches.is_empty() {
+                        for (m_idx, m) in doc.search.matches.iter().enumerate() {
+                            if m.row != line_idx {
+                                continue;
+                            }
+                            let vis_s = m.col_start.max(doc.scroll_col);
+                            let vis_e = m.col_end.max(doc.scroll_col);
+                            if vis_e > vis_s {
+                                let mx0 = text_x + (vis_s - doc.scroll_col) as f32 * cell_w;
+                                let mw = ((vis_e - vis_s) as f32 * cell_w)
+                                    .min((text_x + max_text_w - mx0).max(0.0));
+                                if mw > 0.0 {
+                                    let is_cur = doc.search.active_match_idx == Some(m_idx);
+                                    let m_col = if is_cur {
+                                        [theme.accent[0], theme.accent[1], theme.accent[2], 0.35]
+                                    } else {
+                                        [theme.accent[0], theme.accent[1], theme.accent[2], 0.16]
+                                    };
+                                    crate::quad::push_rounded_rect(
+                                        verts,
+                                        mx0,
+                                        line_y + 1.0,
+                                        mx0 + mw,
+                                        line_y + line_h - 1.0,
+                                        2.5,
+                                        circle_uv,
+                                        solid_uv,
+                                        m_col,
+                                        screen_w,
+                                        screen_h,
+                                    );
+                                }
+                            }
+                        }
+                    }
+
                     let display_text = if doc.scroll_col > 0 {
                         clean_line.chars().skip(doc.scroll_col).collect::<String>()
                     } else {
@@ -392,7 +476,8 @@ pub fn render_source_editor_view(
                     };
                     line_rendered_len = display_text.chars().count();
                     if !display_text.is_empty() {
-                        renderer.render_text(
+                        render_syntax_highlighted_line(
+                            renderer,
                             queue,
                             fonts,
                             verts,
@@ -400,11 +485,35 @@ pub fn render_source_editor_view(
                             text_x,
                             text_y,
                             max_text_w,
-                            theme.foreground,
-                            false,
+                            theme,
                             screen_w,
                             screen_h,
                         );
+                    }
+                    if let Some((mr, mc)) =
+                        akssora_editor::find_matching_bracket(&doc.buffer, cursor_row, cursor_col)
+                    {
+                        let bracket_col = [theme.accent[0], theme.accent[1], theme.accent[2], 0.22];
+                        for (br, bc) in [(cursor_row, cursor_col), (mr, mc)] {
+                            if br == line_idx && bc >= doc.scroll_col {
+                                let bx = text_x + (bc - doc.scroll_col) as f32 * cell_w;
+                                if bx + cell_w <= text_x + max_text_w {
+                                    crate::quad::push_rounded_rect(
+                                        verts,
+                                        bx,
+                                        line_y + 1.0,
+                                        bx + cell_w,
+                                        line_y + line_h - 1.0,
+                                        3.0,
+                                        circle_uv,
+                                        solid_uv,
+                                        bracket_col,
+                                        screen_w,
+                                        screen_h,
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
 

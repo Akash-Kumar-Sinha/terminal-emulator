@@ -1,7 +1,7 @@
 use akssora_file_explorer::EntryKind;
 use akssora_terminal_config::Theme;
 use akssora_terminal_ui::{
-    ExplorerContextAction, ExplorerContextMenu, ExplorerUi, InlineInputMode,
+    ExplorerContextAction, ExplorerContextMenu, ExplorerToolbarAction, ExplorerUi, InlineInputMode,
 };
 
 use crate::font::FontManager;
@@ -59,30 +59,131 @@ pub fn render_file_explorer_panel(
         screen_h,
     );
 
-    // Root folder name
+    // Root folder label (clicking opens ChangeRoot)
+    let (rx, _ry, rw, _rh) =
+        explorer.toolbar_button_rect(ExplorerToolbarAction::ChangeRoot, explorer_x, top_offset);
+    if explorer.hovered_toolbar == Some(ExplorerToolbarAction::ChangeRoot) && rw > 12.0 {
+        push_rounded_rect(
+            verts,
+            rx - 2.0,
+            top_offset + 5.0,
+            rx + rw,
+            top_offset + header_h - 5.0,
+            4.0,
+            circle_uv,
+            solid_uv,
+            theme.tab_hover_background,
+            screen_w,
+            screen_h,
+        );
+    }
+
     let root_name = explorer
         .tree
         .root_path
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "WORKSPACE".to_string())
-        .to_uppercase();
+        .unwrap_or_else(|| "Workspace".to_string());
 
-    let root_label = root_name;
-    let text_y = top_offset + (header_h - fonts.cell_h) * 0.5;
-    renderer.render_text(
-        queue,
-        fonts,
-        verts,
-        &root_label,
-        explorer_x + 8.0,
-        text_y,
-        exp_w - 16.0,
-        theme.text_secondary,
-        true,
-        screen_w,
-        screen_h,
-    );
+    if rw > 24.0 {
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        let folder_y = top_offset + (header_h - akssora_icons::FolderIcon::HEIGHT) * 0.5;
+        akssora_icons::FolderIcon::draw_open(
+            &mut sink,
+            rx + 2.0,
+            folder_y,
+            1.0,
+            theme.explorer_directory_icon,
+        );
+
+        let label_x = rx + akssora_icons::FolderIcon::WIDTH + 8.0;
+        let label_max_w = (rw - akssora_icons::FolderIcon::WIDTH - 10.0).max(0.0);
+        let root_label = truncate_to_width(&root_name, label_max_w, fonts.cell_w);
+        let text_y = top_offset + (header_h - fonts.cell_h) * 0.5;
+        let label_col = if explorer.hovered_toolbar == Some(ExplorerToolbarAction::ChangeRoot) {
+            theme.text_primary
+        } else {
+            theme.text_secondary
+        };
+        renderer.render_text(
+            queue,
+            fonts,
+            verts,
+            &root_label,
+            label_x,
+            text_y,
+            label_max_w,
+            label_col,
+            true,
+            screen_w,
+            screen_h,
+        );
+    }
+
+    // Right-aligned compact explorer toolbar icon buttons
+    for action in [
+        ExplorerToolbarAction::NewFile,
+        ExplorerToolbarAction::NewFolder,
+        ExplorerToolbarAction::ToggleHidden,
+    ] {
+        let (bx, by, bw, bh) = explorer.toolbar_button_rect(action, explorer_x, top_offset);
+        if bx < explorer_x + 4.0 {
+            continue;
+        }
+        let is_hovered = explorer.hovered_toolbar == Some(action);
+        let is_active = action == ExplorerToolbarAction::ToggleHidden && explorer.tree.show_hidden;
+
+        if is_hovered || is_active {
+            let pill_bg = if is_hovered {
+                theme.tab_hover_background
+            } else {
+                theme.selection_background
+            };
+            push_rounded_rect(
+                verts,
+                bx,
+                by,
+                bx + bw,
+                by + bh,
+                4.0,
+                circle_uv,
+                solid_uv,
+                pill_bg,
+                screen_w,
+                screen_h,
+            );
+        }
+
+        let icon_col = if is_hovered || is_active {
+            theme.text_primary
+        } else {
+            theme.text_secondary
+        };
+        let cx = bx + bw * 0.5;
+        let cy = by + bh * 0.5;
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        match action {
+            ExplorerToolbarAction::NewFile => {
+                akssora_icons::NewFileIcon::draw(&mut sink, cx, cy, 13.0, icon_col);
+            }
+            ExplorerToolbarAction::NewFolder => {
+                akssora_icons::NewFolderIcon::draw(&mut sink, cx, cy, 13.0, icon_col);
+            }
+            ExplorerToolbarAction::ToggleHidden => {
+                akssora_icons::EyeIcon::draw(
+                    &mut sink,
+                    cx,
+                    cy,
+                    13.0,
+                    explorer.tree.show_hidden,
+                    icon_col,
+                );
+            }
+            ExplorerToolbarAction::ChangeRoot => {}
+        }
+    }
 
     // 3. Tree Rows
     let rows = explorer.tree.flatten_rows();
@@ -106,52 +207,56 @@ pub fn render_file_explorer_panel(
         let is_hovered = explorer.hovered_row == Some(idx);
 
         if is_drop_target {
-            push_quad(
+            push_rounded_rect(
                 verts,
-                explorer_x + 2.0,
+                explorer_x + 6.0,
                 row_y + 1.0,
-                explorer_x + exp_w - 3.0,
+                explorer_x + exp_w - 6.0,
                 row_y + item_h - 1.0,
-                solid_uv,
+                4.0,
+                circle_uv,
                 solid_uv,
                 theme.drop_highlight,
                 screen_w,
                 screen_h,
             );
         } else if is_active_editor {
-            push_quad(
+            push_rounded_rect(
                 verts,
-                explorer_x + 2.0,
+                explorer_x + 6.0,
                 row_y + 1.0,
-                explorer_x + exp_w - 3.0,
+                explorer_x + exp_w - 6.0,
                 row_y + item_h - 1.0,
-                solid_uv,
+                4.0,
+                circle_uv,
                 solid_uv,
                 theme.session_selected_background,
                 screen_w,
                 screen_h,
             );
         } else if is_selected {
-            push_quad(
+            push_rounded_rect(
                 verts,
-                explorer_x + 2.0,
+                explorer_x + 6.0,
                 row_y + 1.0,
-                explorer_x + exp_w - 3.0,
+                explorer_x + exp_w - 6.0,
                 row_y + item_h - 1.0,
-                solid_uv,
+                4.0,
+                circle_uv,
                 solid_uv,
                 theme.selection_background,
                 screen_w,
                 screen_h,
             );
         } else if is_hovered {
-            push_quad(
+            push_rounded_rect(
                 verts,
-                explorer_x + 2.0,
+                explorer_x + 6.0,
                 row_y + 1.0,
-                explorer_x + exp_w - 3.0,
+                explorer_x + exp_w - 6.0,
                 row_y + item_h - 1.0,
-                solid_uv,
+                4.0,
+                circle_uv,
                 solid_uv,
                 theme.tab_hover_background,
                 screen_w,
@@ -171,53 +276,70 @@ pub fn render_file_explorer_panel(
         // Directory arrow toggle
         let mut cur_x = explorer_x + indent;
         if row.kind == EntryKind::Directory {
-            let arrow = if row.is_expanded {
-                akssora_icons::ChevronDownIcon::GLYPH_SMALL
-            } else {
-                akssora_icons::ChevronRightIcon::GLYPH_SMALL
-            };
-            renderer.render_text(
-                queue,
-                fonts,
-                verts,
-                arrow,
-                cur_x,
-                row_y + (item_h - fonts.cell_h) * 0.5,
-                14.0,
-                theme.text_secondary,
-                false,
-                screen_w,
-                screen_h,
+            let mut sink = crate::icon_sink::VertexIconSink::new(
+                verts, solid_uv, circle_uv, screen_w, screen_h,
             );
+            let chev_cx = cur_x + 5.0;
+            let chev_cy = row_y + item_h * 0.5;
+            if row.is_expanded {
+                akssora_icons::ChevronDownIcon::draw(
+                    &mut sink,
+                    chev_cx,
+                    chev_cy,
+                    1.2,
+                    theme.text_secondary,
+                );
+            } else {
+                akssora_icons::ChevronRightIcon::draw(
+                    &mut sink,
+                    chev_cx,
+                    chev_cy,
+                    1.2,
+                    theme.text_secondary,
+                );
+            }
             cur_x += 14.0;
         } else {
             cur_x += 14.0;
         }
 
-        // File / Directory Icon
-        let icon = match row.kind {
-            EntryKind::Directory => akssora_icons::FolderIcon::GLYPH,
-            EntryKind::File => akssora_icons::file_type_icon(&row.name),
-            EntryKind::Symlink => akssora_icons::SymlinkIcon::GLYPH,
-        };
+        // File / Directory Icon (100% native vector geometry)
         let icon_col = match row.kind {
             EntryKind::Directory => theme.explorer_directory_icon,
             _ => theme.explorer_file_icon,
         };
-        renderer.render_text(
-            queue,
-            fonts,
-            verts,
-            icon,
-            cur_x,
-            row_y + (item_h - fonts.cell_h) * 0.5,
-            14.0,
-            icon_col,
-            false,
-            screen_w,
-            screen_h,
-        );
-        cur_x += 14.0;
+        {
+            let mut sink = crate::icon_sink::VertexIconSink::new(
+                verts, solid_uv, circle_uv, screen_w, screen_h,
+            );
+            if row.kind == EntryKind::Directory {
+                let ix = cur_x;
+                let iy = row_y + (item_h - akssora_icons::FolderIcon::HEIGHT) * 0.5;
+                if row.is_expanded {
+                    akssora_icons::FolderIcon::draw_open(&mut sink, ix, iy, 1.0, icon_col);
+                } else {
+                    akssora_icons::FolderIcon::draw(&mut sink, ix, iy, 1.0, icon_col);
+                }
+            } else {
+                let icx = cur_x + 6.0;
+                let icy = row_y + item_h * 0.5;
+                let dim_col = if row.is_hidden {
+                    [icon_col[0], icon_col[1], icon_col[2], icon_col[3] * 0.65]
+                } else {
+                    icon_col
+                };
+                akssora_icons::draw_file_icon(
+                    &mut sink,
+                    &row.name,
+                    row.kind == EntryKind::Symlink,
+                    icx,
+                    icy,
+                    12.0,
+                    dim_col,
+                );
+            }
+        }
+        cur_x += 18.0;
 
         // Entry Name Color (tinted with Git status if file/folder is modified/added/etc.)
         let name_col = if row.is_hidden {
@@ -231,12 +353,13 @@ pub fn render_file_explorer_panel(
         };
 
         let badge_reserve = if git_badge.is_some() { 22.0 } else { 0.0 };
-        let max_text_w = (explorer_x + exp_w - cur_x - 8.0 - badge_reserve).max(0.0);
+        let max_text_w = (explorer_x + exp_w - cur_x - 10.0 - badge_reserve).max(0.0);
+        let display_name = truncate_to_width(&row.name, max_text_w, fonts.cell_w);
         renderer.render_text(
             queue,
             fonts,
             verts,
-            &row.name,
+            &display_name,
             cur_x,
             row_y + (item_h - fonts.cell_h) * 0.5,
             max_text_w,
@@ -319,19 +442,7 @@ pub fn render_file_explorer_panel(
             3.0,
             circle_uv,
             solid_uv,
-            theme.header_background,
-            screen_w,
-            screen_h,
-        );
-        push_quad(
-            verts,
-            box_x,
-            box_y + box_h - 1.0,
-            box_x + box_w,
-            box_y + box_h,
-            solid_uv,
-            solid_uv,
-            theme.border,
+            theme.search_bar_background,
             screen_w,
             screen_h,
         );
@@ -377,13 +488,30 @@ pub fn render_file_explorer_panel(
 
     // 5. Context Menu Modal
     if let Some(menu) = &explorer.context_menu {
+        let (mx, my) = menu.clamped_origin(screen_w, screen_h);
+
+        // Soft drop shadow (borderless)
+        push_rounded_rect(
+            verts,
+            mx + 2.0,
+            my + 4.0,
+            mx + menu.width + 2.0,
+            my + menu.height + 4.0,
+            7.0,
+            circle_uv,
+            solid_uv,
+            [0.0, 0.0, 0.0, 0.30],
+            screen_w,
+            screen_h,
+        );
+
         // Menu background surface with rounded geometry
         push_rounded_rect(
             verts,
-            menu.x,
-            menu.y,
-            menu.x + menu.width,
-            menu.y + menu.height,
+            mx,
+            my,
+            mx + menu.width,
+            my + menu.height,
             6.0,
             circle_uv,
             solid_uv,
@@ -393,15 +521,15 @@ pub fn render_file_explorer_panel(
         );
 
         for (i, action) in menu.items.iter().enumerate() {
-            let iy = menu.y + 4.0 + i as f32 * ExplorerContextMenu::ITEM_HEIGHT;
+            let iy = my + 4.0 + i as f32 * ExplorerContextMenu::ITEM_HEIGHT;
             let is_item_hovered = menu.hovered_idx == Some(i);
 
             if is_item_hovered {
                 push_rounded_rect(
                     verts,
-                    menu.x + 4.0,
+                    mx + 4.0,
                     iy,
-                    menu.x + menu.width - 4.0,
+                    mx + menu.width - 4.0,
                     iy + ExplorerContextMenu::ITEM_HEIGHT,
                     4.0,
                     circle_uv,
@@ -412,20 +540,6 @@ pub fn render_file_explorer_panel(
                 );
             }
 
-            let label = match action {
-                ExplorerContextAction::OpenInEditor => "Open in Editor",
-                ExplorerContextAction::OpenInSplit => "Open in Split Pane",
-                ExplorerContextAction::OpenTerminalHere => "Open Terminal Here",
-                ExplorerContextAction::NewFile => "New File (%)",
-                ExplorerContextAction::NewFolder => "New Folder",
-                ExplorerContextAction::Rename => "Rename",
-                ExplorerContextAction::Copy => "Duplicate / Copy",
-                ExplorerContextAction::CopyPath => "Copy Path",
-                ExplorerContextAction::RevealInFileManager => "Reveal in File Manager",
-                ExplorerContextAction::Delete => "Delete",
-                ExplorerContextAction::ToggleHidden => "Toggle Hidden",
-            };
-
             let item_col = if *action == ExplorerContextAction::Delete {
                 theme.danger
             } else if is_item_hovered {
@@ -434,14 +548,23 @@ pub fn render_file_explorer_panel(
                 theme.text_secondary
             };
 
+            let icx = mx + 18.0;
+            let icy = iy + ExplorerContextMenu::ITEM_HEIGHT * 0.5;
+            {
+                let mut sink = crate::icon_sink::VertexIconSink::new(
+                    verts, solid_uv, circle_uv, screen_w, screen_h,
+                );
+                draw_explorer_context_icon(&mut sink, *action, icx, icy, item_col);
+            }
+
             renderer.render_text(
                 queue,
                 fonts,
                 verts,
-                label,
-                menu.x + 12.0,
+                action.label(),
+                mx + 32.0,
                 iy + (ExplorerContextMenu::ITEM_HEIGHT - fonts.cell_h) * 0.5,
-                menu.width - 24.0,
+                menu.width - 42.0,
                 item_col,
                 false,
                 screen_w,
@@ -591,5 +714,68 @@ pub fn render_file_explorer_panel(
             screen_w,
             screen_h,
         );
+    }
+}
+
+fn truncate_to_width(text: &str, max_w: f32, cell_w: f32) -> String {
+    let char_limit = (max_w / cell_w.max(1.0)).floor() as usize;
+    if text.chars().count() > char_limit && char_limit > 3 {
+        let truncated: String = text.chars().take(char_limit - 3).collect();
+        format!("{truncated}...")
+    } else {
+        text.to_string()
+    }
+}
+
+fn draw_explorer_context_icon<S: akssora_icons::IconSink>(
+    sink: &mut S,
+    action: ExplorerContextAction,
+    cx: f32,
+    cy: f32,
+    color: [f32; 4],
+) {
+    match action {
+        ExplorerContextAction::OpenInEditor => {
+            akssora_icons::EditorSessionIcon::draw(sink, cx, cy, 12.0, color);
+        }
+        ExplorerContextAction::OpenInSplit => {
+            akssora_icons::SplitPaneIcon::draw(sink, cx, cy, 12.0, color);
+        }
+        ExplorerContextAction::OpenTerminalHere => {
+            akssora_icons::TerminalSessionIcon::draw(sink, cx, cy, 12.0, color);
+        }
+        ExplorerContextAction::NewFile => {
+            akssora_icons::NewFileIcon::draw(sink, cx, cy, 12.0, color);
+        }
+        ExplorerContextAction::NewFolder => {
+            akssora_icons::NewFolderIcon::draw(sink, cx, cy, 12.0, color);
+        }
+        ExplorerContextAction::Rename => {
+            akssora_icons::RenameIcon::draw(sink, cx, cy, 12.0, color);
+        }
+        ExplorerContextAction::Copy | ExplorerContextAction::CopyPath => {
+            akssora_icons::CopyIcon::draw(
+                sink,
+                cx - akssora_icons::CopyIcon::SIZE * 0.5,
+                cy - akssora_icons::CopyIcon::SIZE * 0.5,
+                1.1,
+                color,
+            );
+        }
+        ExplorerContextAction::RevealInFileManager => {
+            akssora_icons::FolderIcon::draw_open(
+                sink,
+                cx - akssora_icons::FolderIcon::WIDTH * 0.5,
+                cy - akssora_icons::FolderIcon::HEIGHT * 0.5,
+                1.0,
+                color,
+            );
+        }
+        ExplorerContextAction::Delete => {
+            akssora_icons::TrashIcon::draw(sink, cx, cy, 12.0, color);
+        }
+        ExplorerContextAction::ToggleHidden => {
+            akssora_icons::EyeIcon::draw(sink, cx, cy, 12.0, true, color);
+        }
     }
 }

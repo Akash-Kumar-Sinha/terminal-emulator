@@ -242,21 +242,31 @@ impl App {
         if is_settings {
             let exp_w = self.explorer.effective_width();
             let ws_x = sb_w + exp_w;
+            let ws_w = (w - ws_x).max(0.0);
+            let ws_h = self
+                .window
+                .as_ref()
+                .map(|win| (win.inner_size().height as f32 - top_h).max(0.0))
+                .unwrap_or(800.0);
             let cell_h = self.ui_fonts.as_ref().map(|f| f.cell_h).unwrap_or(18.0);
-            self.hovered_setting_action = SettingsView::hit_test_action_tab(
+            self.settings_ui.hovered_action = SettingsView::hit_test_with_config(
                 mx,
                 my,
                 ws_x,
                 top_h,
-                (w - ws_x).max(0.0),
+                ws_w,
+                ws_h,
                 cell_h,
-                self.active_settings_tab,
+                self.settings_ui.active_tab,
+                &self.config,
+                &self.settings_ui.search_query,
+                self.settings_ui.scroll_offset,
                 akssora_terminal_config::Action::ALL,
-                self.settings_layout_dropdown_open,
-                self.settings_line_number_dropdown_open,
+                self.settings_ui.layout_dropdown_open,
+                self.settings_ui.line_number_dropdown_open,
             );
         } else {
-            self.hovered_setting_action = None;
+            self.settings_ui.hovered_action = None;
         }
 
         // 7. Track hover state for editor file-tab bar
@@ -272,13 +282,18 @@ impl App {
             0.0
         };
 
+        let git_w = if self.git_intel.is_open {
+            self.git_intel.width
+        } else {
+            0.0
+        };
         if is_editor && tab_bar_h > 0.0 && mx >= ws_x && my >= top_h && my < top_h + tab_bar_h {
             if let Some(target) = akssora_terminal_ui::EditorTabBar::hit_test(
                 mx,
                 my,
                 ws_x,
                 top_h,
-                (w - ws_x).max(0.0),
+                (w - ws_x - git_w).max(0.0),
                 self.editor_open_files.len(),
             ) {
                 match target {
@@ -320,6 +335,12 @@ impl App {
                         self.editor_hovered_close = None;
                         self.editor_hovered_toolbar =
                             Some(akssora_terminal_ui::EditorToolbarAction::ToggleInlineDiff);
+                    }
+                    akssora_terminal_ui::EditorTabTarget::ToggleBlame => {
+                        self.editor_hovered_tab = None;
+                        self.editor_hovered_close = None;
+                        self.editor_hovered_toolbar =
+                            Some(akssora_terminal_ui::EditorToolbarAction::ToggleBlame);
                     }
                 }
             } else {
@@ -472,7 +493,7 @@ impl App {
         }
 
         // 3. Settings actions (tab selection, toggles, buttons)
-        if let Some(action) = self.hovered_setting_action {
+        if let Some(action) = self.settings_ui.hovered_action {
             match action {
                 akssora_terminal_ui::SettingsAction::ToggleLayoutDropdown
                 | akssora_terminal_ui::SettingsAction::SelectLayout(_)

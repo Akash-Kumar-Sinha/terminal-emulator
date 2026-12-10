@@ -1,5 +1,5 @@
-use akssora_terminal_config::Theme;
-use akssora_terminal_ui::Block;
+use akssora_terminal_config::{Config, Theme};
+use akssora_terminal_ui::{Block, CommandHistoryUi};
 
 use crate::font::FontManager;
 use crate::glyph::GlyphRenderer;
@@ -13,8 +13,10 @@ pub fn render_terminal_blocks(
     queue: &wgpu::Queue,
     fonts: &FontManager,
     theme: &Theme,
+    config: &Config,
     blocks: &[&Block],
     active_pane_id: Option<u64>,
+    command_history: Option<&CommandHistoryUi>,
     verts: &mut Vec<GlyphVertex>,
     solid_uv: [f32; 2],
     circle_uv: [[f32; 2]; 2],
@@ -24,6 +26,14 @@ pub fn render_terminal_blocks(
     let cell_w = fonts.cell_w;
     let cell_h = fonts.cell_h;
     let ascent = fonts.ascent_px;
+    let cursor_blink_visible = !config.cursor_blink
+        || ((std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            / 530)
+            % 2
+            == 0);
 
     for block in blocks {
         let is_active_pane = if blocks.len() > 1 && active_pane_id.is_some() {
@@ -33,23 +43,30 @@ pub fn render_terminal_blocks(
         };
 
         let grid = block.shell.grid();
-        let lines = grid.visible_lines();
-        let cursor = if is_active_pane && block.shell.scroll_offset() == 0 {
+        let line_count = grid.visible_line_count();
+        let cursor = if is_active_pane && block.shell.scroll_offset() == 0 && grid.cursor_visible()
+        {
             Some(block.shell.cursor())
         } else {
             None
         };
 
-        let (y_offset, active_count) = if block.bottom_up && block.shell.scroll_offset() == 0 {
-            let (crow, _) = block.shell.cursor();
-            let active = (crow + 1).max(grid.content_rows()).min(lines.len());
-            let offset = (lines.len().saturating_sub(active)) as f32 * cell_h;
-            (offset, active)
-        } else {
-            (0.0, lines.len())
-        };
+        let (y_offset, active_count) =
+            if block.bottom_up && block.shell.scroll_offset() == 0 && !grid.is_alt_screen() {
+                let (crow, _) = block.shell.cursor();
+                let active = (crow + 1).max(grid.content_rows()).min(line_count);
+                let offset = (line_count.saturating_sub(active)) as f32 * cell_h;
+                (offset, active)
+            } else {
+                (0.0, line_count)
+            };
 
-        // Block background
+        // Block background (subtle surface variation between active and inactive split panes)
+        let pane_bg = if blocks.len() > 1 && !is_active_pane {
+            theme.sidebar_background
+        } else {
+            theme.terminal_panel_background
+        };
         push_quad(
             verts,
             block.x,
@@ -58,10 +75,27 @@ pub fn render_terminal_blocks(
             block.y + block.height as f32,
             solid_uv,
             solid_uv,
-            block.bg_color,
+            pane_bg,
             screen_w,
             screen_h,
         );
+
+        // Subtle borderless active-pane focus indicator pill when multiple panes are open
+        if blocks.len() > 1 && is_active_pane {
+            crate::quad::push_rounded_rect(
+                verts,
+                block.x + 2.0,
+                block.y + 6.0,
+                block.x + 4.5,
+                (block.y + 22.0).min(block.y + block.height as f32 - 4.0),
+                1.25,
+                circle_uv,
+                solid_uv,
+                theme.accent,
+                screen_w,
+                screen_h,
+            );
+        }
 
         let margin = 2.0;
         let pad_x = margin;
@@ -70,100 +104,157 @@ pub fn render_terminal_blocks(
         let max_y = block.y + block.height as f32 - pad_y;
         let selection = block.shell.selection();
 
-        // INFO: Render cell backgrounds and selection highlights, strictly clipping within block boundaries.
-        for (row_idx, row) in lines.iter().take(active_count).enumerate() {
+        // INFO: Render subtle bookmark markers for independent command blocks without divider lines.
+        if let (Some(pane_id), Some(history)) = (block.pane_id, command_history) {
+            let vis_abs_start = grid.visible_abs_start_row();
+            let vis_abs_end = vis_abs_start + active_count;
+            for cmd_block in history.blocks_for_pane(pane_id) {
+                if cmd_block.start_abs_row > vis_abs_start
+                    && cmd_block.start_abs_row < vis_abs_end
+                    && cmd_block.bookmarked
+                {
+                    let rel_row = cmd_block.start_abs_row - vis_abs_start;
+                    let sep_y = block.y + pad_y + y_offset + rel_row as f32 * cell_h - 1.0;
+                    if sep_y >= block.y && sep_y < max_y {
+                        if cmd_block.bookmarked {
+                            push_quad(
+                                verts,
+                                block.x + pad_x,
+                                sep_y + 1.0,
+                                block.x + pad_x + 2.5,
+                                (sep_y + cell_h).min(max_y),
+                                solid_uv,
+                                solid_uv,
+                                theme.accent,
+                                screen_w,
+                                screen_h,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // INFO: Single-pass rendering of cell backgrounds, selection, active cursor, and glyphs within block bounds.
+        let has_sel = selection.is_some();
+        for row_idx in 0..active_count {
+            let Some(row) = grid.visible_line(row_idx) else {
+                break;
+            };
             let y0 = block.y + pad_y + y_offset + row_idx as f32 * cell_h;
             if y0 >= max_y {
                 break;
             }
+            let y1 = (y0 + cell_h).min(max_y);
+            let is_cursor_row = cursor.is_some_and(|(cr, _)| cr == row_idx);
+
             for (col_idx, cell) in row.iter().enumerate() {
                 let x0 = block.x + pad_x + col_idx as f32 * cell_w;
                 if x0 >= max_x {
                     break;
                 }
-                let is_selected = selection
-                    .map(|s| s.contains(row_idx, col_idx))
-                    .unwrap_or(false);
+                let is_selected =
+                    has_sel && selection.is_some_and(|s| s.contains(row_idx, col_idx));
                 let bg_opt = if is_selected {
                     Some(theme.selection_background)
-                } else {
+                } else if cell.bg != akssora_terminal_config::Color::Default {
                     theme.resolve_bg(cell.bg)
+                } else {
+                    None
                 };
                 if let Some(bg) = bg_opt {
                     let x1 = (x0 + cell_w).min(max_x);
-                    let y1 = (y0 + cell_h).min(max_y);
                     push_quad(
                         verts, x0, y0, x1, y1, solid_uv, solid_uv, bg, screen_w, screen_h,
                     );
                 }
-            }
-        }
 
-        // INFO: Render active terminal cursor with reduced, refined dimensions.
-        if let Some((crow, ccol)) = cursor
-            && crow < active_count
-        {
-            let x0 = block.x + pad_x + ccol as f32 * cell_w;
-            let y0 = block.y + pad_y + y_offset + crow as f32 * cell_h;
-            // Reduce cursor height slightly (1.5px top/bottom margin) and width to be refined
-            let cur_pad_y = (cell_h * 0.1).clamp(1.0, 2.5);
-            let cur_w = (cell_w - 1.5).max(2.0);
-            let cur_x0 = x0;
-            let cur_y0 = y0 + cur_pad_y;
-            let cur_x1 = (cur_x0 + cur_w).min(max_x);
-            let cur_y1 = (y0 + cell_h - cur_pad_y).min(max_y);
-            if cur_x0 < max_x && cur_y0 < max_y && cur_x1 > cur_x0 && cur_y1 > cur_y0 {
-                push_quad(
-                    verts,
-                    cur_x0,
-                    cur_y0,
-                    cur_x1,
-                    cur_y1,
-                    solid_uv,
-                    solid_uv,
-                    theme.cursor,
-                    screen_w,
-                    screen_h,
-                );
-            }
-        }
-
-        // INFO: Render terminal glyphs, discarding any character that overflows block bounds.
-        for (row_idx, row) in lines.iter().take(active_count).enumerate() {
-            let row_y0 = block.y + pad_y + y_offset + row_idx as f32 * cell_h;
-            if row_y0 >= max_y {
-                break;
-            }
-            for (col_idx, cell) in row.iter().enumerate() {
-                let cell_x0 = block.x + pad_x + col_idx as f32 * cell_w;
-                if cell_x0 >= max_x {
-                    break;
+                let is_cursor_cell = is_cursor_row
+                    && cursor_blink_visible
+                    && cursor.is_some_and(|(_, cc)| cc == col_idx);
+                if is_cursor_cell {
+                    let cur_pad_y = (cell_h * 0.1).clamp(1.0, 2.5);
+                    let cur_y0 = y0 + cur_pad_y;
+                    let cur_y1 = (y0 + cell_h - cur_pad_y).min(max_y);
+                    match config.cursor_style.as_str() {
+                        "Beam" => {
+                            let cur_x1 = (x0 + 2.0).min(max_x);
+                            if cur_y0 < max_y && cur_x1 > x0 && cur_y1 > cur_y0 {
+                                push_quad(
+                                    verts,
+                                    x0,
+                                    cur_y0,
+                                    cur_x1,
+                                    cur_y1,
+                                    solid_uv,
+                                    solid_uv,
+                                    theme.cursor,
+                                    screen_w,
+                                    screen_h,
+                                );
+                            }
+                        }
+                        "Underline" => {
+                            let cur_x1 = (x0 + cell_w).min(max_x);
+                            let uy0 = (cur_y1 - 2.0).max(cur_y0);
+                            if uy0 < max_y && cur_x1 > x0 && cur_y1 > uy0 {
+                                push_quad(
+                                    verts,
+                                    x0,
+                                    uy0,
+                                    cur_x1,
+                                    cur_y1,
+                                    solid_uv,
+                                    solid_uv,
+                                    theme.cursor,
+                                    screen_w,
+                                    screen_h,
+                                );
+                            }
+                        }
+                        _ => {
+                            let cur_w = (cell_w - 1.5).max(2.0);
+                            let cur_x1 = (x0 + cur_w).min(max_x);
+                            if cur_y0 < max_y && cur_x1 > x0 && cur_y1 > cur_y0 {
+                                push_quad(
+                                    verts,
+                                    x0,
+                                    cur_y0,
+                                    cur_x1,
+                                    cur_y1,
+                                    solid_uv,
+                                    solid_uv,
+                                    theme.cursor,
+                                    screen_w,
+                                    screen_h,
+                                );
+                            }
+                        }
+                    }
                 }
-                if cell.ch == ' ' || cell.ch == '\0' {
+
+                if cell.is_wide_continuation() || cell.ch == ' ' || cell.ch == '\0' {
                     continue;
                 }
                 let Some(info) = renderer.glyph(queue, fonts, cell.ch, false, cell.italic) else {
                     continue;
                 };
-                let is_selected = selection
-                    .map(|s| s.contains(row_idx, col_idx))
-                    .unwrap_or(false);
-                let fg = if cursor == Some((row_idx, col_idx)) {
+                let fg = if is_cursor_cell && config.cursor_style == "Block" {
                     theme.cursor_foreground
                 } else if is_selected {
                     theme.foreground
                 } else {
                     theme.resolve_fg(cell.fg, cell.bold)
                 };
-                let x0 = cell_x0 + info.bearing_left;
-                let y0 = row_y0 + ascent + info.bearing_top;
-                if x0 < max_x && y0 < max_y {
+                let gx0 = x0 + info.bearing_left;
+                let gy0 = y0 + ascent + info.bearing_top;
+                if gx0 < max_x && gy0 < max_y {
                     push_quad(
                         verts,
-                        x0,
-                        y0,
-                        (x0 + info.width).min(max_x),
-                        (y0 + info.height).min(max_y),
+                        gx0,
+                        gy0,
+                        (gx0 + info.width).min(max_x),
+                        (gy0 + info.height).min(max_y),
                         info.uv_min,
                         info.uv_max,
                         fg,
@@ -203,128 +294,10 @@ pub fn render_terminal_blocks(
                 verts, sx, sy, sw, sh, circle_uv, solid_uv, thumb_col, screen_w, screen_h,
             );
         }
-
-        // Borders
-        if block.border_top {
-            push_quad(
-                verts,
-                block.x,
-                block.y,
-                block.x + block.width as f32,
-                block.y + block.border_thickness,
-                solid_uv,
-                solid_uv,
-                block.border_color,
-                screen_w,
-                screen_h,
-            );
-        }
-        if block.border_bottom {
-            let y1 = block.y + block.height as f32;
-            push_quad(
-                verts,
-                block.x,
-                y1 - block.border_thickness,
-                block.x + block.width as f32,
-                y1,
-                solid_uv,
-                solid_uv,
-                block.border_color,
-                screen_w,
-                screen_h,
-            );
-        }
-    }
-
-    // Render split divider lines between adjacent panes if multiple blocks are visible
-    if blocks.len() > 1 {
-        let divider_color = theme.border_subtle;
-        for i in 0..blocks.len() {
-            for j in (i + 1)..blocks.len() {
-                let b1 = blocks[i];
-                let b2 = blocks[j];
-                // Vertical divider check (adjacent horizontally)
-                if (b1.x + b1.width as f32 - b2.x).abs() <= 6.0 {
-                    let div_x = b1.x + b1.width as f32;
-                    let top_y = b1.y.max(b2.y);
-                    let bot_y = (b1.y + b1.height as f32).min(b2.y + b2.height as f32);
-                    if bot_y > top_y {
-                        push_quad(
-                            verts,
-                            div_x - 1.0,
-                            top_y,
-                            div_x + 1.0,
-                            bot_y,
-                            solid_uv,
-                            solid_uv,
-                            divider_color,
-                            screen_w,
-                            screen_h,
-                        );
-                    }
-                } else if (b2.x + b2.width as f32 - b1.x).abs() <= 6.0 {
-                    let div_x = b2.x + b2.width as f32;
-                    let top_y = b1.y.max(b2.y);
-                    let bot_y = (b1.y + b1.height as f32).min(b2.y + b2.height as f32);
-                    if bot_y > top_y {
-                        push_quad(
-                            verts,
-                            div_x - 1.0,
-                            top_y,
-                            div_x + 1.0,
-                            bot_y,
-                            solid_uv,
-                            solid_uv,
-                            divider_color,
-                            screen_w,
-                            screen_h,
-                        );
-                    }
-                }
-                // Horizontal divider check (adjacent vertically)
-                if (b1.y + b1.height as f32 - b2.y).abs() <= 6.0 {
-                    let div_y = b1.y + b1.height as f32;
-                    let left_x = b1.x.max(b2.x);
-                    let right_x = (b1.x + b1.width as f32).min(b2.x + b2.width as f32);
-                    if right_x > left_x {
-                        push_quad(
-                            verts,
-                            left_x,
-                            div_y - 1.0,
-                            right_x,
-                            div_y + 1.0,
-                            solid_uv,
-                            solid_uv,
-                            divider_color,
-                            screen_w,
-                            screen_h,
-                        );
-                    }
-                } else if (b2.y + b2.height as f32 - b1.y).abs() <= 6.0 {
-                    let div_y = b2.y + b2.height as f32;
-                    let left_x = b1.x.max(b2.x);
-                    let right_x = (b1.x + b1.width as f32).min(b2.x + b2.width as f32);
-                    if right_x > left_x {
-                        push_quad(
-                            verts,
-                            left_x,
-                            div_y - 1.0,
-                            right_x,
-                            div_y + 1.0,
-                            solid_uv,
-                            solid_uv,
-                            divider_color,
-                            screen_w,
-                            screen_h,
-                        );
-                    }
-                }
-            }
-        }
     }
 }
 
-// INFO: Renders drop indicator preview quad and outline when dragging a terminal pane.
+// INFO: Renders borderless translucent drop indicator preview quad when dragging a terminal pane.
 pub fn render_drop_indicator(
     verts: &mut Vec<GlyphVertex>,
     rect: (f32, f32, f32, f32),
@@ -334,86 +307,38 @@ pub fn render_drop_indicator(
     screen_h: f32,
 ) {
     let (x, y, w, h) = rect;
-    if w <= 0.0 || h <= 0.0 {
+    if w <= 8.0 || h <= 8.0 {
         return;
     }
-    // Translucent drop target fill
-    let fill_color = [
-        theme.selection_background[0],
-        theme.selection_background[1],
-        theme.selection_background[2],
-        0.25,
-    ];
-    push_quad(
+    let fill_color = [theme.accent[0], theme.accent[1], theme.accent[2], 0.16];
+    let circle_uv = [[0.0, 0.0], [0.0, 0.0]];
+    crate::quad::push_rounded_rect(
         verts,
-        x,
-        y,
-        x + w,
-        y + h,
-        solid_uv,
+        x + 4.0,
+        y + 4.0,
+        x + w - 4.0,
+        y + h - 4.0,
+        6.0,
+        circle_uv,
         solid_uv,
         fill_color,
         screen_w,
         screen_h,
     );
-
-    // 2.0px drop indicator border
-    let border_color = [
-        theme.foreground[0],
-        theme.foreground[1],
-        theme.foreground[2],
-        0.7,
-    ];
-    let t = 2.0;
-    // top
-    push_quad(
+    // Subtle centered target pill
+    let cx = x + w * 0.5;
+    let cy = y + h * 0.5;
+    let pill_col = [theme.accent[0], theme.accent[1], theme.accent[2], 0.45];
+    crate::quad::push_rounded_rect(
         verts,
-        x,
-        y,
-        x + w,
-        y + t,
+        cx - 18.0,
+        cy - 3.0,
+        cx + 18.0,
+        cy + 3.0,
+        3.0,
+        circle_uv,
         solid_uv,
-        solid_uv,
-        border_color,
-        screen_w,
-        screen_h,
-    );
-    // bottom
-    push_quad(
-        verts,
-        x,
-        y + h - t,
-        x + w,
-        y + h,
-        solid_uv,
-        solid_uv,
-        border_color,
-        screen_w,
-        screen_h,
-    );
-    // left
-    push_quad(
-        verts,
-        x,
-        y,
-        x + t,
-        y + h,
-        solid_uv,
-        solid_uv,
-        border_color,
-        screen_w,
-        screen_h,
-    );
-    // right
-    push_quad(
-        verts,
-        x + w - t,
-        y,
-        x + w,
-        y + h,
-        solid_uv,
-        solid_uv,
-        border_color,
+        pill_col,
         screen_w,
         screen_h,
     );

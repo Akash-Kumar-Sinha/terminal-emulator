@@ -2,6 +2,7 @@
 
 pub mod sink;
 
+pub mod action_icons;
 pub mod add;
 pub mod api_testing_session;
 pub mod app_logo;
@@ -28,6 +29,7 @@ pub mod file_config;
 pub mod file_doc;
 pub mod file_general;
 pub mod file_git;
+pub mod file_icon;
 pub mod file_image;
 pub mod file_lock;
 pub mod file_python;
@@ -39,6 +41,7 @@ pub mod folder;
 pub mod format_document;
 pub mod full_file;
 pub mod git_branch;
+pub mod git_icons;
 pub mod git_status_added;
 pub mod git_status_conflict;
 pub mod git_status_deleted;
@@ -48,6 +51,7 @@ pub mod git_status_untracked;
 pub mod inline_diff;
 pub mod panel_collapsed;
 pub mod panel_expanded;
+pub mod panel_right;
 pub mod pin;
 pub mod plugin_session;
 pub mod preview;
@@ -70,6 +74,7 @@ pub mod window_restore;
 
 pub use sink::{IconSink, MockIconSink};
 
+pub use action_icons::{EyeIcon, NewFileIcon, NewFolderIcon, RenameIcon, SplitPaneIcon, TrashIcon};
 pub use add::AddIcon;
 pub use api_testing_session::ApiTestingSessionIcon;
 pub use app_logo::AppLogoIcon;
@@ -96,6 +101,7 @@ pub use file_config::FileConfigIcon;
 pub use file_doc::FileDocIcon;
 pub use file_general::FileGeneralIcon;
 pub use file_git::FileGitIcon;
+pub use file_icon::{FileIconKind, draw_file_icon};
 pub use file_image::FileImageIcon;
 pub use file_lock::FileLockIcon;
 pub use file_python::FilePythonIcon;
@@ -107,6 +113,10 @@ pub use folder::FolderIcon;
 pub use format_document::FormatDocumentIcon;
 pub use full_file::FullFileIcon;
 pub use git_branch::GitBranchIcon;
+pub use git_icons::{
+    GitBlameIcon, GitContributorIcon, GitHistoryIcon, GitMergeIcon, GitRemoteIcon, GitStashIcon,
+    GitTagIcon, GitWorktreeIcon,
+};
 pub use git_status_added::GitStatusAddedIcon;
 pub use git_status_conflict::GitStatusConflictIcon;
 pub use git_status_deleted::GitStatusDeletedIcon;
@@ -116,6 +126,7 @@ pub use git_status_untracked::GitStatusUntrackedIcon;
 pub use inline_diff::InlineDiffIcon;
 pub use panel_collapsed::PanelCollapsedIcon;
 pub use panel_expanded::PanelExpandedIcon;
+pub use panel_right::PanelRightIcon;
 pub use pin::PinIcon;
 pub use plugin_session::PluginSessionIcon;
 pub use preview::PreviewIcon;

@@ -46,6 +46,7 @@ impl App {
         if index < self.editor_open_files.len() {
             let path = self.editor_open_files[index].clone();
             self.editor_active_file = Some(path.clone());
+            self.request_active_file_blame(&path);
             let path_str = path.to_string_lossy().to_string();
             let title = path
                 .file_name()
@@ -503,6 +504,26 @@ impl App {
         }
     }
 
+    // INFO: Toggles inline Git diff annotations for the active editor and refreshes baseline content when enabled.
+    pub fn toggle_active_inline_diff(&mut self) {
+        let fallback_root = self.explorer.tree.root_path.clone();
+        if let Some(doc) = self.active_editor_mut() {
+            doc.inline_diff = !doc.inline_diff;
+            if doc.inline_diff {
+                let repo_root = doc
+                    .path
+                    .as_deref()
+                    .and_then(|p| p.parent())
+                    .and_then(akssora_git::GitInspector::repo_root)
+                    .unwrap_or(fallback_root);
+                doc.refresh_git_original_content(&repo_root);
+            }
+            if let Some(win) = self.window.as_ref() {
+                win.request_redraw();
+            }
+        }
+    }
+
     // INFO: Updates geometries of the vertical and horizontal editor scrollbars based on current viewport and document dimensions.
     pub fn update_editor_scrollbar_geometries(
         &mut self,
@@ -564,7 +585,7 @@ impl App {
         let gutter_w = if doc.line_numbers
             && doc.line_number_mode != akssora_terminal_config::LineNumberMode::Off
         {
-            48.0
+            64.0
         } else {
             0.0
         };
@@ -607,5 +628,20 @@ impl App {
             v_overflow,
             h_overflow,
         ))
+    }
+
+    // INFO: Toggles inline Git blame annotations for the active editor and persists the preference.
+    pub fn toggle_active_git_blame(&mut self) {
+        self.config.git_intelligence.current_line_blame =
+            !self.config.git_intelligence.current_line_blame;
+        let _ = self.config.save();
+        if self.config.git_intelligence.current_line_blame
+            && let Some(path) = self.editor_active_file.clone()
+        {
+            self.request_active_file_blame(&path);
+        }
+        if let Some(win) = self.window.as_ref() {
+            win.request_redraw();
+        }
     }
 }

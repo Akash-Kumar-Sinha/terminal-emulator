@@ -29,6 +29,7 @@ pub enum HeaderItem {
     BranchDropdown,
     BranchItem(usize),
     QuickSearch,
+    GitIntelligence,
     WindowButton(HeaderButton),
     Settings,
     Tab(usize),
@@ -55,6 +56,7 @@ pub struct Header {
     pub is_explorer_toggle_active: bool,
     pub is_code_review_focused: bool,
     pub is_code_review_active: bool,
+    pub is_git_intel_active: bool,
     pub is_settings_focused: bool,
     pub is_settings_active: bool,
     pub is_maximized: bool,
@@ -97,6 +99,7 @@ impl Header {
             is_explorer_toggle_active: false,
             is_code_review_focused: false,
             is_code_review_active: false,
+            is_git_intel_active: false,
             is_settings_focused: false,
             is_settings_active: false,
             is_maximized: false,
@@ -162,14 +165,15 @@ impl Header {
         };
 
         let right_limit = if self.is_git_repo {
-            let (cr_x, _, _, _) = self.code_review_button_rect(window_w);
-            if cr_x > 0.0 {
-                cr_x - 10.0
+            let (gi_x, _, _, _) = self.git_intel_button_rect(window_w);
+            if gi_x > 0.0 {
+                gi_x - 10.0
             } else {
                 self.settings_button_rect(window_w).0 - 10.0
             }
         } else {
-            self.settings_button_rect(window_w).0 - 10.0
+            let (gi_x, _, _, _) = self.git_intel_button_rect(window_w);
+            gi_x - 10.0
         };
 
         let max_w = (right_limit - left_limit).max(60.0);
@@ -322,5 +326,25 @@ impl Header {
     // INFO: Bounding box for the Code Review panel button in the header bar (beside settings button).
     pub fn code_review_button_rect(&self, window_w: f32) -> (f32, f32, f32, f32) {
         self.code_review_button_rect_stats(window_w, self.git_additions, self.git_deletions)
+    }
+
+    // INFO: Bounding box for the GitLens-inspired Git Intelligence sidebar toggle button.
+    pub fn git_intel_button_rect(&self, window_w: f32) -> (f32, f32, f32, f32) {
+        let btn_w = 28.0;
+        let btn_h = 24.0;
+        let spacing = 6.0;
+        let anchor_x = if self.is_git_repo {
+            let (cr_x, _, cr_w, _) = self.code_review_button_rect(window_w);
+            if cr_w > 0.0 {
+                cr_x
+            } else {
+                self.settings_button_rect(window_w).0
+            }
+        } else {
+            self.settings_button_rect(window_w).0
+        };
+        let x = (anchor_x - spacing - btn_w).round();
+        let y = ((self.height - btn_h) * 0.5).round();
+        (x, y, btn_w, btn_h)
     }
 }

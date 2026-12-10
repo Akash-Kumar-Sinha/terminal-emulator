@@ -11,16 +11,32 @@ impl App {
             let active_tab_id = self.tab_manager.active_id();
             match &event.logical_key {
                 Key::Named(NamedKey::Enter) => {
-                    if let Some(buf) = self.command_buffers.get_mut(&target_pane_id) {
+                    let submitted = if let Some(buf) = self.command_buffers.get_mut(&target_pane_id)
+                    {
                         let cmd = buf.trim().to_string();
-                        if !cmd.is_empty() {
-                            self.last_executed_commands
-                                .insert(target_pane_id, cmd.clone());
-                            if let Some(tab_id) = active_tab_id {
-                                self.tab_manager.set_auto_title(tab_id, &cmd);
-                            }
-                        }
                         buf.clear();
+                        if cmd.is_empty() { None } else { Some(cmd) }
+                    } else {
+                        None
+                    };
+                    if let Some(cmd) = submitted {
+                        self.last_executed_commands
+                            .insert(target_pane_id, cmd.clone());
+                        if let Some(tab_id) = active_tab_id {
+                            self.tab_manager.set_auto_title(tab_id, &cmd);
+                        }
+                        let start_abs_row = self
+                            .blocks
+                            .get(&target_pane_id)
+                            .map(|b| b.shell.abs_cursor_row())
+                            .unwrap_or(0);
+                        let cwd = self.active_working_directory();
+                        self.command_history.record_command(
+                            target_pane_id,
+                            cmd,
+                            cwd,
+                            start_abs_row,
+                        );
                     }
                 }
                 Key::Named(NamedKey::Backspace) => {

@@ -35,10 +35,7 @@ impl App {
     // INFO: Returns the unique identifier for the currently active terminal (pane or tab).
     pub fn active_terminal_id(&self) -> Option<u64> {
         let active_tab = self.tab_manager.active_tab()?;
-        if !matches!(
-            active_tab.kind,
-            akssora_terminal_ui::TabKind::Terminal { .. }
-        ) {
+        if !matches!(active_tab.kind, akssora_terminal_ui::TabKind::Terminal) {
             return None;
         }
         self.active_pane_id()
@@ -164,7 +161,7 @@ impl App {
 
         self.code_review.is_loading = true;
         self.code_review.diff_generation += 1;
-        self.diff_worker.send_request(DiffWorkerRequest {
+        self.background.diff_worker.send_request(DiffWorkerRequest {
             terminal_id,
             generation: self.code_review.diff_generation,
             repo_root: self.code_review.repo_root.clone(),
@@ -175,7 +172,7 @@ impl App {
     // INFO: Polls non-blocking responses from background diff worker and updates the indexed immutable model on UI thread.
     pub fn poll_diff_worker(&mut self) {
         let active_terminal_id = self.tab_manager.active_id().unwrap_or(0);
-        while let Some(resp) = self.diff_worker.try_recv_response() {
+        while let Some(resp) = self.background.diff_worker.try_recv_response() {
             if resp.terminal_id == active_terminal_id
                 && resp.repo_root == self.code_review.repo_root
                 && resp.staged == self.code_review.is_staged
@@ -186,6 +183,9 @@ impl App {
                 self.code_review
                     .set_indexed_diff(resp.diff, resp.generation);
                 self.ensure_code_review_documents();
+                if self.code_review_focus_pending {
+                    self.focus_code_review_file_on_open();
+                }
                 self.sync_header_git_state_for_active_terminal();
                 if let Some(win) = self.window.as_ref() {
                     win.request_redraw();
@@ -216,11 +216,11 @@ impl App {
 
     // INFO: Synchronizes Code Review model and header stats relative to the terminal if directory changed.
     pub fn sync_code_review_with_active_terminal(&mut self) {
-        if let Some(tab) = self.tab_manager.active_tab() {
-            if matches!(tab.kind, akssora_terminal_ui::TabKind::CodeReview { .. }) {
-                self.sync_header_git_state_for_active_terminal();
-                return;
-            }
+        if let Some(tab) = self.tab_manager.active_tab()
+            && matches!(tab.kind, akssora_terminal_ui::TabKind::CodeReview { .. })
+        {
+            self.sync_header_git_state_for_active_terminal();
+            return;
         }
         let Some(active_cwd) = self.active_working_directory() else {
             self.sync_header_git_state_for_active_terminal();
@@ -280,9 +280,7 @@ impl App {
         if is_git {
             self.request_code_review_diff_reload();
             self.ensure_code_review_documents();
-            if !self.code_review.diff.files.is_empty() {
-                self.prepare_code_review_editor_file(self.code_review.selected_file_idx);
-            }
+            self.focus_code_review_file_on_open();
         } else {
             self.code_review.diff = akssora_git::RepoDiff::default();
             self.code_review.staged_diff = akssora_git::RepoDiff::default();
@@ -303,7 +301,7 @@ impl App {
             return self.code_review.is_open;
         };
         match &active_tab.kind {
-            akssora_terminal_ui::TabKind::Terminal { .. } => self.code_review.is_open,
+            akssora_terminal_ui::TabKind::Terminal => self.code_review.is_open,
             akssora_terminal_ui::TabKind::CodeReview { .. } => true,
             _ => false,
         }
@@ -399,9 +397,7 @@ impl App {
         if is_git {
             self.request_code_review_diff_reload();
             self.ensure_code_review_documents();
-            if !self.code_review.diff.files.is_empty() {
-                self.prepare_code_review_editor_file(self.code_review.selected_file_idx);
-            }
+            self.focus_code_review_file_on_open();
         } else {
             self.code_review.diff = akssora_git::RepoDiff::default();
             self.code_review.staged_diff = akssora_git::RepoDiff::default();
@@ -442,9 +438,7 @@ impl App {
         if is_git {
             self.request_code_review_diff_reload();
             self.ensure_code_review_documents();
-            if !self.code_review.diff.files.is_empty() {
-                self.prepare_code_review_editor_file(self.code_review.selected_file_idx);
-            }
+            self.focus_code_review_file_on_open();
         } else {
             self.code_review.diff = akssora_git::RepoDiff::default();
             self.code_review.staged_diff = akssora_git::RepoDiff::default();
@@ -511,6 +505,104 @@ impl App {
                     break;
                 }
             }
+        }
+    }
+
+    // INFO: Selects, expands, and prepares the first changed file so an opened panel shows editable code immediately.
+    pub fn focus_code_review_file_on_open(&mut self) {
+        if !self.code_review.is_open {
+            return;
+        }
+        let num_files = self.code_review.diff.files.len();
+        if num_files == 0 {
+            self.code_review_focus_pending = true;
+            return;
+        }
+        self.code_review_focus_pending = false;
+
+        let idx = self
+            .code_review
+            .active_file_idx
+            .unwrap_or(self.code_review.selected_file_idx)
+            .min(num_files - 1);
+        if let Some(file) = self.code_review.diff.files.get(idx) {
+            self.code_review.collapsed_files.remove(&file.path);
+        }
+        self.code_review.selected_file_idx = idx;
+        self.prepare_code_review_editor_file(idx);
+
+        let (cr_x, cr_y, cr_w, cr_h) = self.code_review_bounds().unwrap_or((0.0, 0.0, 0.0, 0.0));
+        let (_, _, _, dvh) = akssora_terminal_ui::CodeReviewLayout::diff_viewport_rect(
+            &self.code_review,
+            cr_x,
+            cr_y,
+            cr_w,
+            cr_h,
+        );
+        let offset = self.code_review.card_y_offset_for_file(idx, dvh);
+        let target_scroll = (offset - 12.0).max(0.0);
+        let max_scroll = self.code_review.max_diff_scroll(dvh);
+        if self.code_review.diff_scroll_y > target_scroll {
+            self.code_review.diff_scroll_y = target_scroll.min(max_scroll);
+        }
+    }
+
+    // INFO: Scrolls the Code Review viewport so the active editor cursor remains visible during Vim motions and navigation.
+    pub fn ensure_code_review_cursor_visible(&mut self) {
+        if !self.is_code_review_open() {
+            return;
+        }
+        let Some(active_idx) = self.code_review.active_file_idx else {
+            return;
+        };
+        let Some(file) = self.code_review.diff.files.get(active_idx) else {
+            return;
+        };
+        let Some(cursor_row) = self.active_editor().map(|doc| doc.cursor.0) else {
+            return;
+        };
+        let is_full = self.code_review.is_full_file(&file.path);
+        let line_h = akssora_terminal_ui::CodeReviewLayout::DIFF_LINE_HEIGHT;
+        let content_offset = if is_full {
+            cursor_row as f32 * line_h
+        } else {
+            match diff_cursor_visual_offset(file, cursor_row, line_h) {
+                Some(offset) => offset,
+                None => return,
+            }
+        };
+
+        let (cr_x, cr_y, cr_w, cr_h) = self.code_review_bounds().unwrap_or((0.0, 0.0, 0.0, 0.0));
+        let (_, vy, _, dvh) = akssora_terminal_ui::CodeReviewLayout::diff_viewport_rect(
+            &self.code_review,
+            cr_x,
+            cr_y,
+            cr_w,
+            cr_h,
+        );
+        let header_h = akssora_terminal_ui::CodeReviewLayout::CARD_HEADER_HEIGHT;
+        let card_offset = akssora_terminal_ui::CodeReviewLayout::card_y_offset_for_file(
+            &self.code_review,
+            active_idx,
+            dvh,
+        );
+        let card_y = vy + card_offset - self.code_review.diff_scroll_y;
+        let line_top = card_y + header_h + 8.0 + content_offset;
+        let line_bottom = line_top + line_h;
+
+        let visible_top = (card_y + header_h).max(vy + header_h) + 2.0;
+        let visible_bottom = vy + dvh - 4.0;
+        let mut scroll = self.code_review.diff_scroll_y;
+        if line_top < visible_top {
+            scroll -= visible_top - line_top;
+        } else if line_bottom > visible_bottom {
+            scroll += line_bottom - visible_bottom;
+        }
+
+        let max_scroll = self.code_review.max_diff_scroll(dvh);
+        let clamped = scroll.clamp(0.0, max_scroll);
+        if (clamped - self.code_review.diff_scroll_y).abs() > 0.01 {
+            self.code_review.diff_scroll_y = clamped;
         }
     }
 
@@ -841,4 +933,29 @@ impl App {
             win.request_redraw();
         }
     }
+}
+
+// INFO: Maps a document row to its vertical offset inside a unified diff card body.
+fn diff_cursor_visual_offset(file: &akssora_git::FileDiff, row: usize, line_h: f32) -> Option<f32> {
+    let mut offset = 0.0;
+    let mut nearest_after = None;
+    let mut last = None;
+
+    for hunk in &file.hunks {
+        offset += akssora_terminal_ui::CodeReviewLayout::UNMODIFIED_LINES_HEIGHT;
+        for line in &hunk.lines {
+            last = Some(offset);
+            if let Some(new_row) = line.new_line_num.map(|n| n.saturating_sub(1)) {
+                if new_row == row {
+                    return Some(offset);
+                }
+                if nearest_after.is_none() && new_row > row {
+                    nearest_after = Some(offset);
+                }
+            }
+            offset += line_h;
+        }
+    }
+
+    nearest_after.or(last)
 }

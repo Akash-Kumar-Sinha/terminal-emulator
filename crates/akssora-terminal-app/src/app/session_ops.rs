@@ -90,14 +90,32 @@ impl App {
                             continue;
                         };
 
-                        let shell_pid = block.shell.process_id();
-                        let (proc_cwd, active_cmd) = inspect_process_state(shell_pid);
+                        let (proc_cwd, active_cmd, cached_proj, cached_branch) = if let Some(
+                            cached,
+                        ) =
+                            self.background.cached_pane_states.get(&pane_id)
+                        {
+                            (
+                                cached.cwd.clone(),
+                                cached.active_cmd.clone(),
+                                Some(cached.project_name.clone()),
+                                cached.git_branch.clone(),
+                            )
+                        } else {
+                            let shell_pid = block.shell.process_id();
+                            let (c, cmd) = inspect_process_state(shell_pid);
+                            (c, cmd, None, None)
+                        };
 
                         let effective_cwd = proc_cwd
                             .or_else(|| block.shell.osc_cwd().map(PathBuf::from))
                             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
 
-                        let (project_name, git_branch) = detect_git_info(&effective_cwd);
+                        let (project_name, git_branch) = if let Some(proj) = cached_proj {
+                            (proj, cached_branch)
+                        } else {
+                            detect_git_info(&effective_cwd)
+                        };
 
                         let custom_name =
                             self.pane_custom_names.get(&pane_id).map(|s| s.as_str()).or(

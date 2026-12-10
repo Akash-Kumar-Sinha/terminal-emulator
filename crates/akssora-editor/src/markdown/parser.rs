@@ -86,13 +86,9 @@ pub struct ParsedMarkdown {
 pub fn is_safe_url(url: &str) -> bool {
     let trimmed = url.trim();
     let lower = trimmed.to_lowercase();
-    if lower.starts_with("javascript:")
+    !(lower.starts_with("javascript:")
         || lower.starts_with("vbscript:")
-        || lower.starts_with("data:")
-    {
-        return false;
-    }
-    true
+        || lower.starts_with("data:"))
 }
 
 // INFO: Sanitizes raw HTML strings to strip dangerous scripts, event handlers, and active content.

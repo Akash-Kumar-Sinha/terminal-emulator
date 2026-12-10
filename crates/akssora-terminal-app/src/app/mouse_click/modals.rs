@@ -48,6 +48,37 @@ impl App {
         h: f32,
         top_h: f32,
     ) -> bool {
+        // INFO: Left-click inside or outside structured command history overlay
+        if self.command_history.is_open {
+            if let Some(action) = self.command_history.hit_test(mx, my, w, top_h) {
+                match action {
+                    akssora_terminal_ui::CommandHistoryAction::ToggleBookmarksOnly => {
+                        self.command_history.bookmarks_only = !self.command_history.bookmarks_only;
+                        self.command_history.clamp_selection();
+                    }
+                    akssora_terminal_ui::CommandHistoryAction::SelectItem(idx) => {
+                        self.command_history.selected_index = idx;
+                        self.command_history.clamp_selection();
+                    }
+                    akssora_terminal_ui::CommandHistoryAction::ToggleBookmark(id) => {
+                        self.command_history.toggle_bookmark(id);
+                    }
+                    akssora_terminal_ui::CommandHistoryAction::Replay(id) => {
+                        self.replay_command_block(id);
+                    }
+                    akssora_terminal_ui::CommandHistoryAction::Export(id) => {
+                        self.export_command_block(id);
+                    }
+                }
+            } else {
+                self.command_history.close();
+            }
+            if let Some(win) = self.window.as_ref() {
+                win.request_redraw();
+            }
+            return true;
+        }
+
         // INFO: Left-click inside or outside open quick search palette
         if self.quick_search.is_open {
             let (qox, qoy, qow, qoh) = akssora_terminal_ui::QuickSearchUi::overlay_rect(
@@ -59,8 +90,7 @@ impl App {
                 if let Some(idx) = self.quick_search.hit_test_item(mx, my, w, top_h)
                     && let Some(item) = self.quick_search.results.get(idx).cloned()
                 {
-                    self.quick_search.close();
-                    self.open_editor_file(&item.path);
+                    self.execute_quick_search_result(item);
                 }
             } else {
                 self.quick_search.close();

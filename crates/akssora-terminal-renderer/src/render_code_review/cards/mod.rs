@@ -8,7 +8,7 @@ use akssora_terminal_ui::{CodeReviewAction, CodeReviewLayout, CodeReviewModel};
 
 use crate::font::FontManager;
 use crate::glyph::GlyphRenderer;
-use crate::quad::{push_quad, push_rounded_rect};
+use crate::quad::push_rounded_rect;
 use crate::vertex::GlyphVertex;
 
 pub use body::render_card_body;
@@ -65,22 +65,6 @@ pub fn render_file_diff_card(
         screen_h,
     );
 
-    // Subtle card top border quad if top is visible
-    if cy >= clip_top && cy < clip_top + clip_h {
-        push_quad(
-            verts,
-            cx,
-            cy,
-            cx + cw,
-            cy + 1.0,
-            solid_uv,
-            solid_uv,
-            theme.code_review_card_border,
-            screen_w,
-            screen_h,
-        );
-    }
-
     let header_y = CodeReviewLayout::card_header_y(cy, ch, is_collapsed, clip_top);
 
     // Card Body: rendered first so sticky header floats on top in painter's algorithm
@@ -122,6 +106,7 @@ pub fn render_file_diff_card(
         model,
         file,
         file_idx,
+        card_doc,
         hovered_action,
         is_collapsed,
         cx,

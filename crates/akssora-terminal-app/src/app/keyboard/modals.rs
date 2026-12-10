@@ -11,6 +11,142 @@ impl App {
         event: &KeyEvent,
         ctrl: bool,
     ) -> bool {
+        // 0. Settings keybinding rebind & search input
+        let is_settings = self
+            .tab_manager
+            .active_tab()
+            .map(|t| matches!(t.kind, akssora_terminal_ui::TabKind::Settings))
+            .unwrap_or(false);
+        if is_settings {
+            if let Some(act) = self.settings_ui.rebinding_action {
+                match &event.logical_key {
+                    Key::Named(NamedKey::Escape) => {
+                        self.settings_ui.rebinding_action = None;
+                        self.settings_ui.status_message =
+                            Some(("Rebind cancelled".to_string(), false));
+                    }
+                    Key::Named(
+                        NamedKey::Control | NamedKey::Shift | NamedKey::Alt | NamedKey::Super,
+                    ) => {}
+                    _ => {
+                        let key_part = match &event.logical_key {
+                            Key::Character(s) => s.to_uppercase(),
+                            Key::Named(NamedKey::Tab) => "Tab".to_string(),
+                            Key::Named(NamedKey::Enter) => "Enter".to_string(),
+                            Key::Named(NamedKey::PageUp) => "PageUp".to_string(),
+                            Key::Named(NamedKey::PageDown) => "PageDown".to_string(),
+                            Key::Named(NamedKey::Space) => "Space".to_string(),
+                            Key::Named(n) => format!("{n:?}"),
+                            _ => String::new(),
+                        };
+                        if !key_part.is_empty() {
+                            let mut parts = Vec::new();
+                            if self.modifiers.control_key() {
+                                parts.push("Ctrl".to_string());
+                            }
+                            if self.modifiers.alt_key() {
+                                parts.push("Alt".to_string());
+                            }
+                            if self.modifiers.shift_key() {
+                                parts.push("Shift".to_string());
+                            }
+                            parts.push(key_part);
+                            let combo = parts.join("+");
+                            self.config
+                                .keybindings
+                                .set_shortcut(act, Some(combo.clone()));
+                            self.settings_ui.rebinding_action = None;
+                            let _ = self.config.save();
+                            self.settings_ui.status_message =
+                                Some((format!("Bound {} -> {}", act.description(), combo), false));
+                        }
+                    }
+                }
+                if let Some(win) = self.window.as_ref() {
+                    win.request_redraw();
+                }
+                return true;
+            }
+
+            if let Some((token, mut buf)) = self.settings_ui.editing_color.take() {
+                match &event.logical_key {
+                    Key::Named(NamedKey::Escape) => {
+                        self.settings_ui.status_message = None;
+                    }
+                    Key::Named(NamedKey::Backspace) => {
+                        buf.pop();
+                        self.settings_ui.editing_color = Some((token, buf));
+                    }
+                    Key::Named(NamedKey::Enter) => {
+                        let normalized = if buf.starts_with('#') {
+                            buf.clone()
+                        } else {
+                            format!("#{buf}")
+                        };
+                        match self.config.color_overrides.set_hex(token, &normalized) {
+                            Ok(()) => {
+                                self.apply_theme_with_opacity();
+                                let msg = format!(
+                                    "Updated {} to {}",
+                                    token.label(),
+                                    normalized.to_ascii_uppercase()
+                                );
+                                self.save_config_with_status(Some(&msg));
+                            }
+                            Err(err) => {
+                                self.settings_ui.editing_color = Some((token, buf));
+                                self.settings_ui.status_message =
+                                    Some((format!("{err} (use #RRGGBB or #RRGGBBAA)"), true));
+                            }
+                        }
+                    }
+                    Key::Character(s) if !ctrl => {
+                        for ch in s.chars() {
+                            if (ch == '#' && buf.is_empty())
+                                || (ch.is_ascii_hexdigit() && buf.len() < 9)
+                            {
+                                buf.push(ch.to_ascii_uppercase());
+                            }
+                        }
+                        self.settings_ui.editing_color = Some((token, buf));
+                    }
+                    _ => {
+                        self.settings_ui.editing_color = Some((token, buf));
+                    }
+                }
+                if let Some(win) = self.window.as_ref() {
+                    win.request_redraw();
+                }
+                return true;
+            }
+
+            if self.settings_ui.search_focused {
+                match &event.logical_key {
+                    Key::Named(NamedKey::Escape) => {
+                        self.settings_ui.search_query.clear();
+                        self.settings_ui.search_focused = false;
+                        self.settings_ui.scroll_offset = 0;
+                    }
+                    Key::Named(NamedKey::Backspace) => {
+                        self.settings_ui.search_query.pop();
+                        self.settings_ui.scroll_offset = 0;
+                    }
+                    Key::Named(NamedKey::Enter) => {
+                        self.settings_ui.search_focused = false;
+                    }
+                    Key::Character(s) if !ctrl => {
+                        self.settings_ui.search_query.push_str(s);
+                        self.settings_ui.scroll_offset = 0;
+                    }
+                    _ => {}
+                }
+                if let Some(win) = self.window.as_ref() {
+                    win.request_redraw();
+                }
+                return true;
+            }
+        }
+
         // 0. Unsaved changes modal keyboard handling
         if self.unsaved_prompt_target.is_some() {
             match &event.logical_key {
@@ -69,6 +205,87 @@ impl App {
             }
         }
 
+        // INFO: 1.2 Structured command history overlay keyboard handling
+        if self.command_history.is_open {
+            match &event.logical_key {
+                Key::Named(NamedKey::Escape) => {
+                    self.command_history.close();
+                    if let Some(win) = self.window.as_ref() {
+                        win.request_redraw();
+                    }
+                    return true;
+                }
+                Key::Named(NamedKey::ArrowDown) => {
+                    self.command_history.select_next();
+                    if let Some(win) = self.window.as_ref() {
+                        win.request_redraw();
+                    }
+                    return true;
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    self.command_history.select_prev();
+                    if let Some(win) = self.window.as_ref() {
+                        win.request_redraw();
+                    }
+                    return true;
+                }
+                Key::Named(NamedKey::Enter) => {
+                    if let Some(id) = self.command_history.selected_block().map(|b| b.id) {
+                        self.replay_command_block(id);
+                    }
+                    return true;
+                }
+                Key::Character(s) if ctrl && s.eq_ignore_ascii_case("b") => {
+                    if let Some(id) = self.command_history.selected_block().map(|b| b.id) {
+                        self.command_history.toggle_bookmark(id);
+                        if let Some(win) = self.window.as_ref() {
+                            win.request_redraw();
+                        }
+                    }
+                    return true;
+                }
+                Key::Character(s) if ctrl && s.eq_ignore_ascii_case("e") => {
+                    if let Some(id) = self.command_history.selected_block().map(|b| b.id) {
+                        self.export_command_block(id);
+                    }
+                    return true;
+                }
+                Key::Character(s) if ctrl && s.eq_ignore_ascii_case("f") => {
+                    self.command_history.bookmarks_only = !self.command_history.bookmarks_only;
+                    self.command_history.clamp_selection();
+                    if let Some(win) = self.window.as_ref() {
+                        win.request_redraw();
+                    }
+                    return true;
+                }
+                Key::Named(NamedKey::Backspace) => {
+                    self.command_history.query.pop();
+                    self.command_history.clamp_selection();
+                    if let Some(win) = self.window.as_ref() {
+                        win.request_redraw();
+                    }
+                    return true;
+                }
+                Key::Named(NamedKey::Space) if !ctrl && !self.modifiers.alt_key() => {
+                    self.command_history.query.push(' ');
+                    self.command_history.clamp_selection();
+                    if let Some(win) = self.window.as_ref() {
+                        win.request_redraw();
+                    }
+                    return true;
+                }
+                Key::Character(s) if !ctrl && !self.modifiers.alt_key() => {
+                    self.command_history.query.push_str(s);
+                    self.command_history.clamp_selection();
+                    if let Some(win) = self.window.as_ref() {
+                        win.request_redraw();
+                    }
+                    return true;
+                }
+                _ => return true,
+            }
+        }
+
         // INFO: 1.1 Quick File Search overlay command-palette keyboard handling
         if self.quick_search.is_open {
             match &event.logical_key {
@@ -95,8 +312,7 @@ impl App {
                 }
                 Key::Named(NamedKey::Enter) => {
                     if let Some(res) = self.quick_search.selected_result().cloned() {
-                        self.quick_search.close();
-                        self.open_editor_file(&res.path);
+                        self.execute_quick_search_result(res);
                     }
                     if let Some(win) = self.window.as_ref() {
                         win.request_redraw();
@@ -177,13 +393,16 @@ impl App {
         if self.explorer.inline_input.is_some() {
             match &event.logical_key {
                 Key::Named(NamedKey::Enter) => {
-                    let (text, parent, mode) = {
-                        let inp = self.explorer.inline_input.as_ref().unwrap();
-                        (
-                            inp.text.trim().to_string(),
-                            inp.parent_dir.clone(),
-                            inp.mode.clone(),
-                        )
+                    let Some((text, parent, mode)) =
+                        self.explorer.inline_input.as_ref().map(|inp| {
+                            (
+                                inp.text.trim().to_string(),
+                                inp.parent_dir.clone(),
+                                inp.mode.clone(),
+                            )
+                        })
+                    else {
+                        return true;
                     };
 
                     if text.is_empty() {

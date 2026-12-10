@@ -1,5 +1,5 @@
 // INFO: Tab layout placement preference for the Akssora user interface.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum TabLayoutPreference {
     Sidebar,
     #[default]

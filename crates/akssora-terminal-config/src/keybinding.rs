@@ -147,7 +147,8 @@ impl Action {
 }
 
 // INFO: Keybinding configuration mapping actions to human-readable shortcuts.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Keybindings {
     pub toggle_sidebar: Option<String>,
     pub new_tab: Option<String>,

@@ -202,6 +202,9 @@ impl App {
             self.is_selecting_text = false;
             self.selection_start_pane = None;
             self.selection_start_pt = None;
+            if self.config.copy_on_select {
+                self.copy_active_selection();
+            }
         } else if let Some(pane) = press_pane
             && let Some((px, py)) = press_pos
             && (mx - px).hypot(my - py) < 5.0
@@ -211,6 +214,12 @@ impl App {
 
         if self.header.is_sidebar_toggle_active {
             self.header.is_sidebar_toggle_active = false;
+            if let Some(window) = self.window.as_ref() {
+                window.request_redraw();
+            }
+        }
+        if self.header.is_explorer_toggle_active {
+            self.header.is_explorer_toggle_active = false;
             if let Some(window) = self.window.as_ref() {
                 window.request_redraw();
             }

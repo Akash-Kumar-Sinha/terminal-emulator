@@ -212,6 +212,7 @@ pub fn render_sidebar_panel(
         content_start_y,
         verts,
         solid_uv,
+        circle_uv,
         screen_w,
         screen_h,
     );
@@ -239,7 +240,6 @@ fn render_tab_entry(
     screen_h: f32,
 ) {
     let cell_h = fonts.cell_h;
-    let ascent = fonts.ascent_px;
     let is_hovered = sidebar.hovered_tab == Some(tab_idx);
 
     let tab_bg = if is_active && collapsed.is_none() {
@@ -264,59 +264,65 @@ fn render_tab_entry(
         screen_h,
     );
 
-    let mut icon_x = 14.0;
+    // Subtle active pill indicator on the left edge (borderless)
+    if is_active && collapsed.is_none() {
+        crate::quad::push_rounded_rect(
+            verts,
+            8.0,
+            ty + 9.0,
+            10.5,
+            ty + th - 9.0,
+            1.25,
+            circle_uv,
+            solid_uv,
+            theme.accent,
+            screen_w,
+            screen_h,
+        );
+    }
+
+    let mut icon_x = 16.0;
     if let Some(is_col) = collapsed {
-        let ch = if is_col {
-            akssora_icons::ChevronRightIcon::CHAR_SMALL
-        } else {
-            akssora_icons::ChevronDownIcon::CHAR_SMALL
-        };
         let col_c = if is_active {
             theme.text_primary
         } else {
             theme.text_secondary
         };
-        if let Some(info) = renderer.glyph(queue, fonts, ch, false, false) {
-            let gx = 8.0 + info.bearing_left;
-            let gy = ty + (th - cell_h) / 2.0 + ascent + info.bearing_top;
-            push_quad(
-                verts,
-                gx,
-                gy,
-                gx + info.width,
-                gy + info.height,
-                info.uv_min,
-                info.uv_max,
-                col_c,
-                screen_w,
-                screen_h,
-            );
+        let mut sink = crate::icon_sink::VertexIconSink::new(
+            verts,
+            solid_uv,
+            [[0.0, 0.0], [0.0, 0.0]],
+            screen_w,
+            screen_h,
+        );
+        let chev_cx = 13.0;
+        let chev_cy = ty + th * 0.5;
+        if is_col {
+            akssora_icons::ChevronRightIcon::draw(&mut sink, chev_cx, chev_cy, 1.2, col_c);
+        } else {
+            akssora_icons::ChevronDownIcon::draw(&mut sink, chev_cx, chev_cy, 1.2, col_c);
         }
-        icon_x = 22.0;
+        icon_x = 24.0;
     }
 
     if let Some(tab) = tab_manager.tabs().get(tab_idx) {
-        let icon_char = tab.kind.icon();
         let icon_y = ty + (th - cell_h) / 2.0;
         let icon_col = if is_active {
             theme.text_primary
         } else {
             theme.text_secondary
         };
-        if let Some(info) = renderer.glyph(queue, fonts, icon_char, false, false) {
-            let gx = icon_x + info.bearing_left;
-            let gy = icon_y + ascent + info.bearing_top;
-            push_quad(
-                verts,
-                gx,
-                gy,
-                gx + info.width,
-                gy + info.height,
-                info.uv_min,
-                info.uv_max,
+        {
+            let mut sink = crate::icon_sink::VertexIconSink::new(
+                verts, solid_uv, circle_uv, screen_w, screen_h,
+            );
+            draw_tab_kind_icon(
+                &mut sink,
+                &tab.kind,
+                icon_x + 5.0,
+                ty + th * 0.5,
+                12.0,
                 icon_col,
-                screen_w,
-                screen_h,
             );
         }
 
@@ -351,15 +357,13 @@ fn render_tab_entry(
 
     if is_active || is_hovered || sidebar.hovered_close == Some(tab_idx) {
         render_close_icon(
-            renderer,
-            queue,
-            fonts,
             theme,
             tw,
             ty,
             th,
             sidebar.hovered_close == Some(tab_idx),
             verts,
+            solid_uv,
             circle_uv,
             screen_w,
             screen_h,
@@ -380,7 +384,7 @@ fn render_split_entry(
     tw: f32,
     pane_id: u64,
     child_index: usize,
-    is_last: bool,
+    _is_last: bool,
     is_tab_active: bool,
     active_pane_id: Option<u64>,
     verts: &mut Vec<GlyphVertex>,
@@ -415,20 +419,21 @@ fn render_split_entry(
         screen_h,
     );
 
-    let branch = if is_last {
-        akssora_icons::TreeBranchLastIcon::GLYPH
-    } else {
-        akssora_icons::TreeBranchIcon::GLYPH
-    };
-    let label = format!("{}Terminal {}", branch, child_index + 1);
-    let text_x = 22.0;
-    let text_y = ty + (th - cell_h) / 2.0;
-    let text_max_w = (tw - 50.0).max(10.0);
     let text_col = if is_pane_active || is_hovered {
         theme.text_primary
     } else {
         theme.text_secondary
     };
+    {
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        akssora_icons::TerminalSessionIcon::draw(&mut sink, 26.0, ty + th * 0.5, 11.0, text_col);
+    }
+
+    let label = format!("Terminal {}", child_index + 1);
+    let text_x = 38.0;
+    let text_y = ty + (th - cell_h) / 2.0;
+    let text_max_w = (tw - 66.0).max(10.0);
 
     renderer.render_text(
         queue, fonts, verts, &label, text_x, text_y, text_max_w, text_col, false, screen_w,
@@ -437,15 +442,13 @@ fn render_split_entry(
 
     if is_hovered || sidebar.hovered_pane_close == Some(pane_id) {
         render_close_icon(
-            renderer,
-            queue,
-            fonts,
             theme,
             tw,
             ty,
             th,
             sidebar.hovered_pane_close == Some(pane_id),
             verts,
+            solid_uv,
             circle_uv,
             screen_w,
             screen_h,
@@ -465,21 +468,22 @@ fn render_new_tab_entry(
     content_start_y: f32,
     verts: &mut Vec<GlyphVertex>,
     solid_uv: [f32; 2],
+    circle_uv: [[f32; 2]; 2],
     screen_w: f32,
     screen_h: f32,
 ) {
     let cell_h = fonts.cell_h;
-    let ascent = fonts.ascent_px;
     let (nx, ny, nw, nh) = sidebar.new_tab_button_rect_from_rows(rows, content_start_y);
 
     if sidebar.hovered_new_tab {
-        push_quad(
+        crate::quad::push_rounded_rect(
             verts,
-            nx + 4.0,
+            nx + 6.0,
             ny + 2.0,
-            nx + nw - 4.0,
+            nx + nw - 6.0,
             ny + nh - 2.0,
-            solid_uv,
+            5.0,
+            circle_uv,
             solid_uv,
             theme.button_hover_background,
             screen_w,
@@ -495,21 +499,15 @@ fn render_new_tab_entry(
         theme.text_secondary
     };
 
-    if let Some(info) = renderer.glyph(queue, fonts, akssora_icons::AddIcon::CHAR, false, false) {
-        let gx = plus_x + info.bearing_left;
-        let gy = plus_y + ascent + info.bearing_top;
-        push_quad(
+    {
+        let mut sink = crate::icon_sink::VertexIconSink::new(
             verts,
-            gx,
-            gy,
-            gx + info.width,
-            gy + info.height,
-            info.uv_min,
-            info.uv_max,
-            plus_col,
+            solid_uv,
+            [[0.0, 0.0], [0.0, 0.0]],
             screen_w,
             screen_h,
         );
+        akssora_icons::AddIcon::draw(&mut sink, plus_x + 4.0, ny + nh * 0.5, 1.3, plus_col);
     }
 
     renderer.render_text(
@@ -530,15 +528,13 @@ fn render_new_tab_entry(
 // INFO: Draws close cross icon with optional hover highlight background.
 #[allow(clippy::too_many_arguments)]
 fn render_close_icon(
-    renderer: &mut GlyphRenderer,
-    queue: &wgpu::Queue,
-    fonts: &FontManager,
     theme: &Theme,
     width: f32,
     y: f32,
     h: f32,
     is_hovered: bool,
     verts: &mut Vec<GlyphVertex>,
+    solid_uv: [f32; 2],
     circle_uv: [[f32; 2]; 2],
     screen_w: f32,
     screen_h: f32,
@@ -561,25 +557,48 @@ fn render_close_icon(
             screen_h,
         );
     }
-    if let Some(info) = renderer.glyph(queue, fonts, akssora_icons::CloseIcon::CHAR, false, false) {
-        let gx = cx + (btn_size - info.width) / 2.0;
-        let gy = cy + (btn_size - info.height) / 2.0;
-        let close_col = if is_hovered {
-            theme.close_button_foreground
-        } else {
-            theme.text_muted
-        };
-        push_quad(
-            verts,
-            gx,
-            gy,
-            gx + info.width,
-            gy + info.height,
-            info.uv_min,
-            info.uv_max,
-            close_col,
-            screen_w,
-            screen_h,
-        );
+    let close_col = if is_hovered {
+        theme.close_button_foreground
+    } else {
+        theme.text_muted
+    };
+    let mut sink =
+        crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+    akssora_icons::CloseIcon::draw(
+        &mut sink,
+        cx + btn_size * 0.5,
+        cy + btn_size * 0.5,
+        1.2,
+        close_col,
+    );
+}
+
+fn draw_tab_kind_icon<S: akssora_icons::IconSink>(
+    sink: &mut S,
+    kind: &akssora_terminal_ui::TabKind,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    color: [f32; 4],
+) {
+    match kind {
+        akssora_terminal_ui::TabKind::Terminal => {
+            akssora_icons::TerminalSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::Editor { .. } => {
+            akssora_icons::EditorSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::CodeReview { .. } => {
+            akssora_icons::CodeReviewSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::ApiTesting { .. } => {
+            akssora_icons::ApiTestingSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::PluginManagement => {
+            akssora_icons::PluginSessionIcon::draw(sink, cx, cy, size, color);
+        }
+        akssora_terminal_ui::TabKind::Settings => {
+            akssora_icons::SettingsSessionIcon::draw(sink, cx, cy, size, color);
+        }
     }
 }

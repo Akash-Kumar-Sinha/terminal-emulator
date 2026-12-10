@@ -142,7 +142,7 @@ impl Document {
         cell_h: f32,
     ) -> Option<(usize, Option<GutterActionKind>)> {
         let gutter_w = if self.line_numbers && self.line_number_mode != LineNumberMode::Off {
-            48.0
+            64.0
         } else {
             0.0
         };

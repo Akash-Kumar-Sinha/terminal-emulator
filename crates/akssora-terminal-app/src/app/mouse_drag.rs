@@ -259,7 +259,7 @@ impl App {
                                 && doc.line_number_mode
                                     != akssora_terminal_config::LineNumberMode::Off
                             {
-                                48.0
+                                64.0
                             } else {
                                 0.0
                             };

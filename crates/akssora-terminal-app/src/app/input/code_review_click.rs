@@ -215,7 +215,7 @@ impl App {
 
                         if let Some((found_row, first_hunk_target, _file_path)) = hit_info {
                             let curr_row = found_row.or(first_hunk_target).unwrap_or(0);
-                            let text_x = body_x + 48.0 + 8.0;
+                            let text_x = akssora_terminal_ui::CodeReviewLayout::diff_text_x(body_x);
                             let col = if click_x < text_x {
                                 0
                             } else {
@@ -236,7 +236,8 @@ impl App {
                     }
 
                     if is_full {
-                        let text_x = body_x + 48.0 + 8.0;
+                        let text_x =
+                            akssora_terminal_ui::CodeReviewLayout::full_file_text_x(body_x);
                         let line_h = akssora_terminal_ui::CodeReviewLayout::DIFF_LINE_HEIGHT;
                         let rel_y = click_y - (body_y + 8.0);
                         let row = (rel_y / line_h).floor().max(0.0) as usize;
@@ -492,6 +493,61 @@ impl App {
                 }
                 akssora_terminal_ui::CodeReviewAction::DeleteComment(id) => {
                     self.code_review.delete_comment(id);
+                }
+                akssora_terminal_ui::CodeReviewAction::ToggleFileReviewed(idx) => {
+                    if let Some(path) = self.code_review.diff.files.get(idx).map(|f| f.path.clone())
+                    {
+                        self.code_review.toggle_file_reviewed(&path);
+                    }
+                }
+                akssora_terminal_ui::CodeReviewAction::ResetReviewed => {
+                    self.code_review.reset_reviewed();
+                }
+                akssora_terminal_ui::CodeReviewAction::ToggleWhitespace => {
+                    self.code_review.show_whitespace = !self.code_review.show_whitespace;
+                }
+                akssora_terminal_ui::CodeReviewAction::ToggleContextPanel => {
+                    self.code_review.show_context_panel = !self.code_review.show_context_panel;
+                }
+                akssora_terminal_ui::CodeReviewAction::NextFile => {
+                    let (_, _, _, dvh) = akssora_terminal_ui::CodeReviewLayout::diff_viewport_rect(
+                        &self.code_review,
+                        ws_x,
+                        top_h,
+                        (w - ws_x).max(0.0),
+                        (h - top_h).max(0.0),
+                    );
+                    self.code_review.next_changed_file(dvh);
+                }
+                akssora_terminal_ui::CodeReviewAction::PrevFile => {
+                    let (_, _, _, dvh) = akssora_terminal_ui::CodeReviewLayout::diff_viewport_rect(
+                        &self.code_review,
+                        ws_x,
+                        top_h,
+                        (w - ws_x).max(0.0),
+                        (h - top_h).max(0.0),
+                    );
+                    self.code_review.prev_changed_file(dvh);
+                }
+                akssora_terminal_ui::CodeReviewAction::NextUnresolvedComment => {
+                    let (_, _, _, dvh) = akssora_terminal_ui::CodeReviewLayout::diff_viewport_rect(
+                        &self.code_review,
+                        ws_x,
+                        top_h,
+                        (w - ws_x).max(0.0),
+                        (h - top_h).max(0.0),
+                    );
+                    self.code_review.next_unresolved_comment(dvh);
+                }
+                akssora_terminal_ui::CodeReviewAction::PrevUnresolvedComment => {
+                    let (_, _, _, dvh) = akssora_terminal_ui::CodeReviewLayout::diff_viewport_rect(
+                        &self.code_review,
+                        ws_x,
+                        top_h,
+                        (w - ws_x).max(0.0),
+                        (h - top_h).max(0.0),
+                    );
+                    self.code_review.prev_unresolved_comment(dvh);
                 }
                 akssora_terminal_ui::CodeReviewAction::ScrollDiff(dy) => {
                     let (_, _, _, dvh) = akssora_terminal_ui::CodeReviewLayout::diff_viewport_rect(

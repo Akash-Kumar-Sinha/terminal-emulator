@@ -69,15 +69,16 @@ pub(crate) fn handle_editor_shortcuts(
     }
 
     // Toggle Inline Diff: Ctrl+Alt+D
-    if ctrl
-        && alt
-        && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("d"))
-        && let Some(doc) = app.active_editor_mut()
+    if ctrl && alt && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("d"))
     {
-        doc.inline_diff = !doc.inline_diff;
-        if let Some(win) = app.window.as_ref() {
-            win.request_redraw();
-        }
+        app.toggle_active_inline_diff();
+        return true;
+    }
+
+    // Toggle Inline Git Blame: Ctrl+Alt+B
+    if ctrl && alt && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("b"))
+    {
+        app.toggle_active_git_blame();
         return true;
     }
 
@@ -136,39 +137,36 @@ pub(crate) fn handle_editor_shortcuts(
         if ctrl
             && !shift
             && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("c"))
+            && let Some(text) = doc.selected_text()
         {
-            if let Some(text) = doc.selected_text() {
-                akssora_terminal_input::set_clipboard_text(&text);
-                return true;
-            }
+            akssora_terminal_input::set_clipboard_text(&text);
+            return true;
         }
         // Cut: Ctrl+X
         if ctrl
             && !shift
             && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("x"))
+            && let Some(text) = doc.selected_text()
         {
-            if let Some(text) = doc.selected_text() {
-                akssora_terminal_input::set_clipboard_text(&text);
-                doc.delete_selection();
-                if let Some(win) = app.window.as_ref() {
-                    win.request_redraw();
-                }
-                return true;
+            akssora_terminal_input::set_clipboard_text(&text);
+            doc.delete_selection();
+            if let Some(win) = app.window.as_ref() {
+                win.request_redraw();
             }
+            return true;
         }
         // Paste: Ctrl+V
         if ctrl
             && !shift
             && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("v"))
+            && let Some(text) = akssora_terminal_input::get_clipboard_text()
         {
-            if let Some(text) = akssora_terminal_input::get_clipboard_text() {
-                doc.delete_selection();
-                doc.insert_str(&text);
-                if let Some(win) = app.window.as_ref() {
-                    win.request_redraw();
-                }
-                return true;
+            doc.delete_selection();
+            doc.insert_str(&text);
+            if let Some(win) = app.window.as_ref() {
+                win.request_redraw();
             }
+            return true;
         }
         // Undo: Ctrl+Z
         if ctrl

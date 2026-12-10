@@ -5,6 +5,96 @@ use crate::app::App;
 
 impl App {
     pub(crate) fn handle_code_review_keyboard(&mut self, event: &KeyEvent, ctrl: bool) -> bool {
+        if let Some((f_idx, l_idx, mut draft)) = self.code_review.active_comment_input.take() {
+            match &event.logical_key {
+                Key::Named(NamedKey::Escape) => {
+                    self.code_review.active_comment_input = None;
+                }
+                Key::Named(NamedKey::Enter) => {
+                    let text = if draft.trim().is_empty() {
+                        "Looks good!".to_string()
+                    } else {
+                        draft
+                    };
+                    if let Some(file) = self.code_review.diff.files.get(f_idx) {
+                        let line_num = file
+                            .hunks
+                            .iter()
+                            .flat_map(|h| h.lines.iter())
+                            .nth(l_idx)
+                            .and_then(|dl| dl.new_line_num.or(dl.old_line_num))
+                            .unwrap_or(l_idx + 1);
+                        self.code_review.add_comment(
+                            file.path.clone(),
+                            line_num,
+                            "Reviewer",
+                            &text,
+                        );
+                    }
+                }
+                Key::Named(NamedKey::Backspace) => {
+                    draft.pop();
+                    self.code_review.active_comment_input = Some((f_idx, l_idx, draft));
+                }
+                Key::Character(s) if !ctrl => {
+                    draft.push_str(s);
+                    self.code_review.active_comment_input = Some((f_idx, l_idx, draft));
+                }
+                _ => {
+                    self.code_review.active_comment_input = Some((f_idx, l_idx, draft));
+                }
+            }
+            if let Some(win) = self.window.as_ref() {
+                win.request_redraw();
+            }
+            return true;
+        }
+
+        if self.modifiers.alt_key() {
+            let dvh = self
+                .code_review_bounds()
+                .map(|(_, _, _, h)| {
+                    (h - akssora_terminal_ui::CodeReviewLayout::HEADER_HEIGHT).max(100.0)
+                })
+                .unwrap_or(600.0);
+            match &event.logical_key {
+                Key::Named(NamedKey::ArrowDown) => {
+                    self.code_review.next_changed_file(dvh);
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    self.code_review.prev_changed_file(dvh);
+                }
+                Key::Character(s) if s.eq_ignore_ascii_case("r") => {
+                    if let Some(path) = self
+                        .code_review
+                        .diff
+                        .files
+                        .get(self.code_review.selected_file_idx)
+                        .map(|f| f.path.clone())
+                    {
+                        self.code_review.toggle_file_reviewed(&path);
+                    }
+                }
+                Key::Character(s) if s.eq_ignore_ascii_case("d") => {
+                    self.code_review.toggle_diff_mode();
+                }
+                Key::Character(s) if s.eq_ignore_ascii_case("w") => {
+                    self.code_review.show_whitespace = !self.code_review.show_whitespace;
+                }
+                Key::Character(s) if s.eq_ignore_ascii_case("n") => {
+                    self.code_review.next_unresolved_comment(dvh);
+                }
+                Key::Character(s) if s.eq_ignore_ascii_case("p") => {
+                    self.code_review.prev_unresolved_comment(dvh);
+                }
+                _ => return false,
+            }
+            if let Some(win) = self.window.as_ref() {
+                win.request_redraw();
+            }
+            return true;
+        }
+
         if let Some(target) = self.code_review.confirm_discard.clone() {
             match &event.logical_key {
                 Key::Named(NamedKey::Enter) => {

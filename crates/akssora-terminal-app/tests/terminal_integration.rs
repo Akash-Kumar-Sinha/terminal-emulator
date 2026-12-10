@@ -292,7 +292,7 @@ fn test_config_persistence_and_font_size() {
 
     let json = cfg.to_json();
     assert!(json.contains("\"tab_layout\": \"Sidebar\""));
-    assert!(json.contains("\"font_size\": 18"));
+    assert!(json.contains("\"size\": 18.0"));
 
     let mut loaded = Config::default();
     loaded.apply_json(&json);
@@ -670,7 +670,7 @@ fn test_terminal_font_size_consistency_across_splits_and_ui_isolation() {
 
     let mut app = App::new();
     let mut fonts = akssora_terminal_renderer::FontManager::new();
-    fonts.set_size(14.0);
+    fonts.set_size(akssora_terminal_config::FontConfig::DEFAULT_SIZE);
     let mut ui_fonts = akssora_terminal_renderer::FontManager::new();
     ui_fonts.set_size(akssora_terminal_renderer::UI_FONT_SIZE);
     app.set_test_fonts(fonts, ui_fonts);
@@ -746,8 +746,8 @@ fn test_terminal_font_size_consistency_across_splits_and_ui_isolation() {
     app.set_font_size(18.0);
     app.set_ui_font_size(16.0);
     let json = app.config.to_json();
-    assert!(json.contains("\"font_size\": 18"));
-    assert!(json.contains("\"ui_font_size\": 16"));
+    assert!(json.contains("\"size\": 18.0"));
+    assert!(json.contains("\"ui_font_size\": 16.0"));
     let mut loaded = akssora_terminal_config::Config::default();
     loaded.apply_json(&json);
     assert_eq!(loaded.font.size, 18.0);
@@ -761,14 +761,14 @@ fn test_ui_font_size_configuration_hit_testing_and_backward_compatibility() {
 
     let mut app = App::new();
     let mut fonts = akssora_terminal_renderer::FontManager::new();
-    fonts.set_size(14.0);
+    fonts.set_size(akssora_terminal_config::FontConfig::DEFAULT_SIZE);
     let mut ui_fonts = akssora_terminal_renderer::FontManager::new();
     ui_fonts.set_size(14.0);
     app.set_test_fonts(fonts, ui_fonts);
 
     // Initial state
     assert_eq!(app.current_ui_font_size(), 14.0);
-    assert_eq!(app.terminal_font_size(), 14.0);
+    assert_eq!(app.terminal_font_size(), 16.0);
 
     // Increase UI font size
     app.increase_ui_font_size();
@@ -776,7 +776,7 @@ fn test_ui_font_size_configuration_hit_testing_and_backward_compatibility() {
     assert_eq!(app.config.ui_font_size, 15.0);
     assert_eq!(
         app.terminal_font_size(),
-        14.0,
+        16.0,
         "Terminal font size must remain untouched"
     );
 
@@ -787,14 +787,14 @@ fn test_ui_font_size_configuration_hit_testing_and_backward_compatibility() {
     assert_eq!(app.config.ui_font_size, 13.0);
     assert_eq!(
         app.terminal_font_size(),
-        14.0,
+        16.0,
         "Terminal font size must remain untouched"
     );
 
     // Reset UI font size
     app.reset_ui_font_size();
-    assert_eq!(app.current_ui_font_size(), 14.0);
-    assert_eq!(app.config.ui_font_size, 14.0);
+    assert_eq!(app.current_ui_font_size(), 12.0);
+    assert_eq!(app.config.ui_font_size, 12.0);
 
     // Hit testing for UI font size buttons in General tab
     let (ws_x, ws_y, ws_w, cell_h) = (0.0, 36.0, 800.0, 18.0);
@@ -820,8 +820,8 @@ fn test_ui_font_size_configuration_hit_testing_and_backward_compatibility() {
     legacy_config.apply_json(legacy_json);
     assert_eq!(legacy_config.font.size, 16.0);
     assert_eq!(
-        legacy_config.ui_font_size, 14.0,
-        "Should default safely to 14.0"
+        legacy_config.ui_font_size, 12.0,
+        "Should default safely to 12.0"
     );
 }
 
@@ -832,7 +832,7 @@ fn test_ui_font_size_settings_mouse_clicks() {
 
     let mut app = App::new();
     let mut fonts = akssora_terminal_renderer::FontManager::new();
-    fonts.set_size(14.0);
+    fonts.set_size(akssora_terminal_config::FontConfig::DEFAULT_SIZE);
     let mut ui_fonts = akssora_terminal_renderer::FontManager::new();
     ui_fonts.set_size(14.0);
     app.set_test_fonts(fonts, ui_fonts);
@@ -881,7 +881,7 @@ fn test_ui_font_size_settings_mouse_clicks() {
         SettingsView::ui_font_reset_button_rect(ws_x, top_h, (w - ws_x).max(0.0), cell_h4);
     let clicked_reset = app.handle_settings_clicks(rx + rw * 0.5, ry + rh * 0.5, w, top_h, sb_w);
     assert!(clicked_reset);
-    assert_eq!(app.current_ui_font_size(), 14.0);
+    assert_eq!(app.current_ui_font_size(), 12.0);
 }
 
 #[test]
@@ -984,17 +984,22 @@ fn test_settings_tab_selection_and_preference_persistence() {
     let ws_y = 40.0;
     let ws_w = 800.0;
 
+    let cfg = Config::default();
     // Verify category tab hit test
     for (i, &tab) in SettingsTab::ALL.iter().enumerate() {
         let (tx, ty, _tw, _th) = SettingsView::tab_button_rect(i, ws_x, ws_y, cell_h);
-        let action = SettingsView::hit_test_action_tab(
+        let action = SettingsView::hit_test_with_config(
             tx + 5.0,
             ty + 5.0,
             ws_x,
             ws_y,
             ws_w,
+            900.0,
             cell_h,
-            SettingsTab::General,
+            SettingsTab::Appearance,
+            &cfg,
+            "",
+            0,
             &[],
             false,
             false,
@@ -1009,11 +1014,12 @@ fn test_settings_tab_selection_and_preference_persistence() {
         cursor_blink: false,
         tab_size: 2,
         line_numbers: false,
+        line_number_mode: akssora_terminal_config::LineNumberMode::Off,
         ..Config::default()
     };
 
     let json = config.to_json();
-    assert!(json.contains("\"theme\": \"Custom Dark\""));
+    assert!(json.contains("\"theme_name\": \"Custom Dark\""));
     assert!(json.contains("\"cursor_style\": \"Beam\""));
     assert!(json.contains("\"cursor_blink\": false"));
     assert!(json.contains("\"tab_size\": 2"));
@@ -1031,26 +1037,31 @@ fn test_settings_tab_selection_and_preference_persistence() {
 // INFO: Verifies line number dropdown trigger and option hit testing when open vs closed.
 #[test]
 fn test_line_number_dropdown_interaction() {
-    use akssora_terminal_config::LineNumberMode;
+    use akssora_terminal_config::{Config, LineNumberMode};
     use akssora_terminal_ui::{SettingsAction, SettingsTab, SettingsView};
 
     let cell_h = 18.0;
     let ws_x = 0.0;
     let ws_y = 40.0;
     let ws_w = 800.0;
+    let cfg = Config::default();
 
-    let (lx, ly, lw, _lh) = SettingsView::line_number_dropdown_rect(ws_x, ws_y, cell_h);
-    assert_eq!(lw, SettingsView::LINE_NUMBER_DROPDOWN_WIDTH);
+    let (lx, ly, lw, _lh) = SettingsView::line_number_dropdown_rect(ws_x, ws_y, ws_w, cell_h);
+    assert!(lw > 100.0);
 
     // Clicking trigger triggers toggle
-    let trigger_hit = SettingsView::hit_test_action_tab(
+    let trigger_hit = SettingsView::hit_test_with_config(
         lx + 10.0,
         ly + 10.0,
         ws_x,
         ws_y,
         ws_w,
+        900.0,
         cell_h,
         SettingsTab::Editor,
+        &cfg,
+        "",
+        0,
         &[],
         false,
         false,
@@ -1058,15 +1069,20 @@ fn test_line_number_dropdown_interaction() {
     assert_eq!(trigger_hit, Some(SettingsAction::ToggleLineNumberDropdown));
 
     // When dropdown is closed, clicking where items would be does NOT hit SelectLineNumberMode
-    let (ix0, iy0, _, _) = SettingsView::line_number_dropdown_item_rect(0, ws_x, ws_y, cell_h);
-    let closed_hit = SettingsView::hit_test_action_tab(
+    let (ix0, iy0, _, _) =
+        SettingsView::line_number_dropdown_item_rect(0, ws_x, ws_y, ws_w, cell_h);
+    let closed_hit = SettingsView::hit_test_with_config(
         ix0 + 5.0,
         iy0 + 5.0,
         ws_x,
         ws_y,
         ws_w,
+        900.0,
         cell_h,
         SettingsTab::Editor,
+        &cfg,
+        "",
+        0,
         &[],
         false,
         false,
@@ -1078,15 +1094,20 @@ fn test_line_number_dropdown_interaction() {
 
     // When dropdown is open, clicking items hits SelectLineNumberMode for each mode
     for (idx, &mode) in LineNumberMode::ALL.iter().enumerate() {
-        let (ix, iy, _, _) = SettingsView::line_number_dropdown_item_rect(idx, ws_x, ws_y, cell_h);
-        let open_hit = SettingsView::hit_test_action_tab(
+        let (ix, iy, _, _) =
+            SettingsView::line_number_dropdown_item_rect(idx, ws_x, ws_y, ws_w, cell_h);
+        let open_hit = SettingsView::hit_test_with_config(
             ix + 5.0,
             iy + 5.0,
             ws_x,
             ws_y,
             ws_w,
+            900.0,
             cell_h,
             SettingsTab::Editor,
+            &cfg,
+            "",
+            0,
             &[],
             false,
             true, // line_number_dropdown_open
@@ -2221,24 +2242,24 @@ fn test_strict_per_line_git_actions_and_commit_button() {
         doc.hit_test_gutter_click(10.0, 25.0, content_x, content_y, content_w, cell_w, cell_h);
     assert_eq!(click_num, None);
 
-    // 3b. Hovering over "+" (Add This Line) button at x = content_x + 48.0 - 25.0 = 23.0, y = 25.0
+    // 3b. Hovering over "+" (Add This Line) button at x = content_x + 64.0 - 25.0 = 39.0, y = 25.0
     let hover_add =
-        doc.hit_test_gutter_hover(23.0, 25.0, content_x, content_y, content_w, cell_w, cell_h);
+        doc.hit_test_gutter_hover(39.0, 25.0, content_x, content_y, content_w, cell_w, cell_h);
     assert_eq!(hover_add, Some((1, Some(GutterActionKind::StageLine))));
 
     // Clicking "+" button triggers StageLine
     let click_add =
-        doc.hit_test_gutter_click(23.0, 25.0, content_x, content_y, content_w, cell_w, cell_h);
+        doc.hit_test_gutter_click(39.0, 25.0, content_x, content_y, content_w, cell_w, cell_h);
     assert_eq!(click_add, Some((1, GutterActionKind::StageLine)));
 
-    // 3c. Hovering over "↶" (Revert This Line) button at x = content_x + 48.0 - 10.0 = 38.0, y = 25.0
+    // 3c. Hovering over "↶" (Revert This Line) button at x = content_x + 64.0 - 10.0 = 54.0, y = 25.0
     let hover_rev =
-        doc.hit_test_gutter_hover(38.0, 25.0, content_x, content_y, content_w, cell_w, cell_h);
+        doc.hit_test_gutter_hover(54.0, 25.0, content_x, content_y, content_w, cell_w, cell_h);
     assert_eq!(hover_rev, Some((1, Some(GutterActionKind::RevertLine))));
 
     // Clicking "↶" button triggers RevertLine
     let click_rev =
-        doc.hit_test_gutter_click(38.0, 25.0, content_x, content_y, content_w, cell_w, cell_h);
+        doc.hit_test_gutter_click(54.0, 25.0, content_x, content_y, content_w, cell_w, cell_h);
     assert_eq!(click_rev, Some((1, GutterActionKind::RevertLine)));
 
     // 4. Strict Single-Line Revert: Modified Line
@@ -3294,7 +3315,7 @@ fn test_code_review_hover_line_number_reveals_buttons_and_leaves_clean() {
         0.0,
         800.0,
         600.0,
-        card_x + 60.0,
+        card_x + CodeReviewLayout::DIFF_GUTTER_WIDTH + 12.0,
         line3_y,
     );
     assert_eq!(
@@ -4833,4 +4854,263 @@ fn test_code_review_open_file_in_editor_and_state_preservation() {
     // Cleanup temp dirs
     let _ = std::fs::remove_dir_all(&repo_a);
     let _ = std::fs::remove_dir_all(&repo_b);
+}
+
+#[test]
+fn test_code_review_open_autofocuses_first_file_and_prepares_editor() {
+    use akssora_git::{DiffHunk, DiffLine, DiffLineType, FileDiff, FileGitStatus, RepoDiff};
+    use akssora_terminal_ui::{CodeReviewModel, TabKind};
+    use std::path::PathBuf;
+
+    let repo_dir = std::env::temp_dir().join(format!(
+        "akssora_test_cr_autofocus_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&repo_dir).unwrap();
+    let file_path = PathBuf::from("src/main.rs");
+    std::fs::create_dir_all(repo_dir.join("src")).unwrap();
+    std::fs::write(repo_dir.join(&file_path), "fn main() {}\n").unwrap();
+
+    let mut model = CodeReviewModel::new(&repo_dir);
+    model.diff = RepoDiff {
+        files: vec![FileDiff {
+            path: file_path.clone(),
+            old_path: None,
+            status: FileGitStatus::Modified,
+            additions: 1,
+            deletions: 0,
+            line_count: 1,
+            is_binary: false,
+            hunks: vec![DiffHunk {
+                header: "@@ -1 +1 @@".to_string(),
+                old_start: 1,
+                old_lines: 1,
+                new_start: 1,
+                new_lines: 1,
+                lines: vec![DiffLine {
+                    line_type: DiffLineType::Add,
+                    content: "fn main() {}\n".to_string(),
+                    old_line_num: None,
+                    new_line_num: Some(1),
+                }],
+            }],
+        }],
+        files_changed: 1,
+        total_additions: 1,
+        total_deletions: 0,
+    };
+    model.selected_file_idx = 0;
+    model.active_file_idx = None;
+    model.active_editing_file = None;
+    model.collapsed_files.insert(file_path.clone());
+
+    let mut app = akssora_terminal_app::App::new();
+    app.code_review = model;
+    app.code_review.is_open = true;
+    let _ = app.tab_manager.add_tab(
+        "Review".to_string(),
+        TabKind::CodeReview {
+            repo_path: repo_dir.to_string_lossy().to_string(),
+        },
+    );
+
+    app.focus_code_review_file_on_open();
+
+    assert_eq!(app.code_review.active_file_idx, Some(0));
+    assert_eq!(
+        app.code_review.active_editing_file,
+        Some(repo_dir.join(&file_path))
+    );
+    assert!(
+        !app.code_review.is_file_collapsed(&file_path),
+        "Opening the panel must expand the focused file"
+    );
+    assert!(
+        app.code_review
+            .selected_file()
+            .map(|_| true)
+            .unwrap_or(false),
+        "A file should be selected when the panel opens"
+    );
+    assert!(
+        app.active_editor().is_some(),
+        "The focused file must have an editable document"
+    );
+
+    // No files: delay autofocus until the background diff worker delivers data.
+    app.code_review.diff = RepoDiff::default();
+    app.focus_code_review_file_on_open();
+    assert!(app.code_review_focus_pending);
+}
+
+#[test]
+fn test_code_review_cursor_scroll_follows_cursor_motion() {
+    use akssora_git::{DiffHunk, DiffLine, DiffLineType, FileDiff, FileGitStatus, RepoDiff};
+    use akssora_terminal_ui::{CodeReviewLayout, CodeReviewModel, TabKind};
+    use std::path::PathBuf;
+
+    let repo_dir = std::env::temp_dir().join(format!(
+        "akssora_test_cr_cursor_scroll_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&repo_dir).unwrap();
+    let file_path = PathBuf::from("long.txt");
+    let content = (0..100).map(|i| format!("line {i}\n")).collect::<String>();
+    std::fs::write(repo_dir.join(&file_path), &content).unwrap();
+
+    let lines = (0..100)
+        .map(|i| DiffLine {
+            line_type: DiffLineType::Context,
+            content: format!("line {i}\n"),
+            old_line_num: Some(i + 1),
+            new_line_num: Some(i + 1),
+        })
+        .collect();
+
+    let mut model = CodeReviewModel::new(&repo_dir);
+    model.diff = RepoDiff {
+        files: vec![FileDiff {
+            path: file_path.clone(),
+            old_path: None,
+            status: FileGitStatus::Modified,
+            additions: 0,
+            deletions: 0,
+            line_count: 100,
+            is_binary: false,
+            hunks: vec![DiffHunk {
+                header: "@@ -1,100 +1,100 @@".to_string(),
+                old_start: 1,
+                old_lines: 100,
+                new_start: 1,
+                new_lines: 100,
+                lines,
+            }],
+        }],
+        files_changed: 1,
+        total_additions: 0,
+        total_deletions: 0,
+    };
+    model.selected_file_idx = 0;
+    model.active_file_idx = Some(0);
+
+    let mut app = akssora_terminal_app::App::new();
+    app.code_review = model;
+    app.code_review.is_open = true;
+    let _ = app.tab_manager.add_tab(
+        "Review".to_string(),
+        TabKind::CodeReview {
+            repo_path: repo_dir.to_string_lossy().to_string(),
+        },
+    );
+    app.prepare_code_review_editor_file(0);
+
+    let target_row = 90;
+    app.active_editor_mut().unwrap().cursor = (target_row, 0);
+    app.ensure_code_review_cursor_visible();
+
+    let (cr_x, cr_y, cr_w, cr_h) = app.code_review_bounds().unwrap();
+    let (_, vy, _, dvh) =
+        CodeReviewLayout::diff_viewport_rect(&app.code_review, cr_x, cr_y, cr_w, cr_h);
+    let header_h = CodeReviewLayout::CARD_HEADER_HEIGHT;
+    let line_h = CodeReviewLayout::DIFF_LINE_HEIGHT;
+    let card_offset = CodeReviewLayout::card_y_offset_for_file(&app.code_review, 0, dvh);
+    let card_y = vy + card_offset - app.code_review.diff_scroll_y;
+    let content_offset = CodeReviewLayout::UNMODIFIED_LINES_HEIGHT + target_row as f32 * line_h;
+    let line_top = card_y + header_h + 8.0 + content_offset;
+    let line_bottom = line_top + line_h;
+
+    assert!(
+        app.code_review.diff_scroll_y > 0.0,
+        "Moving the cursor below the viewport must scroll the panel"
+    );
+    assert!(
+        line_top >= vy + header_h + 2.0 - 0.1,
+        "Cursor line must not be hidden behind the sticky header"
+    );
+    assert!(
+        line_bottom <= vy + dvh - 4.0 + 0.1,
+        "Cursor line must be brought fully into the viewport"
+    );
+
+    // Moving back to the top should scroll the viewport back up and keep the cursor visible.
+    let previous_scroll = app.code_review.diff_scroll_y;
+    app.active_editor_mut().unwrap().cursor = (0, 0);
+    app.ensure_code_review_cursor_visible();
+    assert!(
+        app.code_review.diff_scroll_y < previous_scroll,
+        "Moving the cursor above the viewport must scroll the panel back up"
+    );
+
+    let card_y = vy + card_offset - app.code_review.diff_scroll_y;
+    let top_line_y = card_y + header_h + 8.0 + CodeReviewLayout::UNMODIFIED_LINES_HEIGHT;
+    assert!(
+        top_line_y >= vy + header_h + 2.0 - 0.1,
+        "The first line must remain visible below the sticky header"
+    );
+}
+
+// INFO: Verifies complete settings categories, search, theme/scrollback/keybinding updates, and restart persistence.
+#[test]
+fn test_complete_settings_system_persistence_and_live_integration() {
+    use akssora_terminal_config::{Action, BellMode, Config, SettingsCategory, Theme};
+    use akssora_terminal_ui::{SettingsTab, SettingsView};
+
+    let tmp_dir = std::env::temp_dir().join(format!("akssora_settings_sys_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    unsafe {
+        std::env::set_var("AKSSORA_CONFIG_DIR", &tmp_dir);
+    }
+
+    // 1. Theme selection & live Config -> Theme resolution
+    let mut cfg = Config::default();
+    cfg.theme_name = "Obsidian Zinc".to_string();
+    cfg.theme = Theme::from_name(&cfg.theme_name);
+    assert_eq!(cfg.theme.name, "Obsidian Zinc");
+    assert_ne!(cfg.theme.background, Theme::monochrome_black().background);
+
+    // 2. Terminal settings & Keybindings conflict detection
+    cfg.scrollback_limit = 22_000;
+    cfg.bell_mode = BellMode::None;
+    cfg.copy_on_select = true;
+    cfg.keybindings
+        .set_shortcut(Action::NewTab, Some("Ctrl+W".to_string()));
+    let conflict = cfg.keybindings.check_conflict(Action::NewTab, "Ctrl+W");
+    assert!(
+        conflict.is_some(),
+        "Duplicate Ctrl+W must be detected as a conflict"
+    );
+
+    cfg.save().expect("save valid config");
+
+    // 3. Persistence across simulated restart
+    let loaded = Config::load();
+    assert_eq!(loaded.theme_name, "Obsidian Zinc");
+    assert_eq!(loaded.theme.name, "Obsidian Zinc");
+    assert_eq!(loaded.scrollback_limit, 22_000);
+    assert_eq!(loaded.bell_mode, BellMode::None);
+    assert!(loaded.copy_on_select);
+
+    // 4. Settings UI search across all 7 categories
+    let search_hits = SettingsView::build_rows(SettingsTab::Appearance, &loaded, "scrollback");
+    assert_eq!(search_hits.len(), 1);
+    assert_eq!(search_hits[0].title, "Scrollback Limit");
+    assert_eq!(search_hits[0].category_label, "Terminal");
+
+    // 5. Category reset
+    let mut reset_cfg = loaded.clone();
+    reset_cfg.reset_category(SettingsCategory::Terminal);
+    assert_eq!(reset_cfg.scrollback_limit, 10_000);
+    assert_eq!(reset_cfg.theme_name, "Obsidian Zinc");
+
+    unsafe {
+        std::env::remove_var("AKSSORA_CONFIG_DIR");
+    }
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }

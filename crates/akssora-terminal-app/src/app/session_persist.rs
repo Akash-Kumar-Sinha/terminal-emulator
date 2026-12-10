@@ -20,7 +20,7 @@ impl PersistedState {
     pub fn default_path() -> PathBuf {
         if let Ok(dir) = std::env::var("AKSSORA_CONFIG_DIR") {
             PathBuf::from(dir).join("session.json")
-        } else if let Ok(home) = std::env::var("HOME") {
+        } else if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
             PathBuf::from(home)
                 .join(".config")
                 .join("akssora")
@@ -59,7 +59,9 @@ impl PersistedState {
         lines.push("}".to_string());
 
         let json = lines.join("\n");
-        std::fs::write(path, json)?;
+        let tmp_path = path.with_extension("json.tmp");
+        std::fs::write(&tmp_path, json)?;
+        std::fs::rename(&tmp_path, path)?;
         Ok(())
     }
 

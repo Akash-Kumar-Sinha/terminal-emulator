@@ -7,5 +7,4 @@ authors.workspace = true
 description = "Extensions marketplace and package manager for Akssora"
 
 [dependencies]
-akssora-plugin.workspace = true
 anyhow.workspace = true

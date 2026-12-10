@@ -41,18 +41,18 @@ pub fn render_explorer_toggle_button(
         );
     }
 
-    // 2. Folder outline icon geometry (16px x 13px)
-    let stroke = 1.0;
-    let ix = (bx + (btn_w - akssora_icons::ExplorerToggleIcon::WIDTH) * 0.5).round();
-    let iy = (by + (btn_h - akssora_icons::ExplorerToggleIcon::HEIGHT) * 0.5).round();
+    // 2. @akssoraui/folder-icon filled silhouette geometry (16px)
+    let size = 16.0;
+    let ix = (bx + (btn_w - size) * 0.5).round();
+    let iy = (by + (btn_h - size) * 0.5).round();
 
-    let stroke_col = if is_focused || is_active || is_hovered {
-        theme.text_primary
+    let fill_col = if is_focused || is_active || is_hovered || header.is_explorer_expanded {
+        theme.text_muted
     } else {
-        theme.text_secondary
+        [0.48, 0.48, 0.54, 1.0]
     };
 
     let mut sink =
         crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
-    akssora_icons::ExplorerToggleIcon::draw(&mut sink, ix, iy, stroke, stroke_col);
+    akssora_icons::FolderIcon::draw_filled(&mut sink, ix, iy, size, fill_col);
 }

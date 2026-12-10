@@ -62,22 +62,29 @@ pub fn render_branch_header_button(
     let cell_h = fonts.cell_h;
     let text_y = by + (bh - cell_h) * 0.5;
     let mut curr_x = bx + 6.0;
+    let branch_col = if is_hovered || is_open {
+        theme.text_muted
+    } else {
+        [0.48, 0.48, 0.54, 1.0]
+    };
 
-    let branch_label = akssora_icons::GitBranchIcon::format_branch(branch);
-    let branch_w = branch_label.len() as f32 * fonts.cell_w;
+    {
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        akssora_icons::GitBranchIcon::draw(&mut sink, curr_x + 5.0, by + bh * 0.5, 1.1, branch_col);
+    }
+    curr_x += 14.0;
+
+    let branch_w = branch.len() as f32 * fonts.cell_w;
     renderer.render_text(
         queue,
         fonts,
         verts,
-        &branch_label,
+        branch,
         curr_x,
         text_y,
         branch_w + 4.0,
-        if is_hovered || is_open {
-            theme.text_primary
-        } else {
-            theme.text_secondary
-        },
+        branch_col,
         false,
         screen_w,
         screen_h,
@@ -86,24 +93,21 @@ pub fn render_branch_header_button(
 
     // Dropdown chevron if multiple branches exist
     if header.git_branches.len() > 1 {
-        let chevron = if header.branch_dropdown_open {
-            akssora_icons::ChevronUpIcon::GLYPH
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        let chev_cx = curr_x + 4.0;
+        let chev_cy = by + bh * 0.5;
+        if header.branch_dropdown_open {
+            akssora_icons::ChevronUpIcon::draw(&mut sink, chev_cx, chev_cy, 1.2, theme.text_muted);
         } else {
-            akssora_icons::ChevronDownIcon::GLYPH
-        };
-        renderer.render_text(
-            queue,
-            fonts,
-            verts,
-            chevron,
-            curr_x,
-            text_y,
-            12.0,
-            theme.text_muted,
-            false,
-            screen_w,
-            screen_h,
-        );
+            akssora_icons::ChevronDownIcon::draw(
+                &mut sink,
+                chev_cx,
+                chev_cy,
+                1.2,
+                theme.text_muted,
+            );
+        }
     }
 }
 
@@ -124,17 +128,17 @@ pub fn render_branch_dropdown_list(
 ) {
     let (mx, my, mw, mh) = header.branch_dropdown_rect(show_sidebar_toggle, true);
 
-    // Dropdown border / shadow
+    // Soft drop shadow (borderless)
     push_rounded_rect(
         verts,
-        mx - 1.0,
-        my - 1.0,
-        mx + mw + 1.0,
-        my + mh + 1.0,
-        4.0,
+        mx + 2.0,
+        my + 3.0,
+        mx + mw + 2.0,
+        my + mh + 3.0,
+        5.0,
         circle_uv,
         solid_uv,
-        theme.border_subtle,
+        [0.0, 0.0, 0.0, 0.28],
         screen_w,
         screen_h,
     );
@@ -274,9 +278,9 @@ pub fn render_code_review_header_button(
     // 2. Diff Icon Design (viewBox: 0 0 14 14):
     // Plus sign on top, minus bar on bottom
     let icon_color = if is_active || is_focused || is_hovered {
-        theme.text_primary
+        theme.text_muted
     } else {
-        theme.text_secondary
+        [0.48, 0.48, 0.54, 1.0]
     };
 
     let icon_x = if has_stats {

@@ -14,6 +14,7 @@ pub(crate) fn handle_vim_key(
     event: &KeyEvent,
     ctrl: bool,
     visible_cols: usize,
+    visible_rows: usize,
     _is_code_review: bool,
 ) -> VimKeyResult {
     let mut result = VimKeyResult::default();
@@ -177,13 +178,21 @@ pub(crate) fn handle_vim_key(
                             }
                         }
                         doc.vim.clear_operator_state();
+                    } else if doc.vim.pending_operator == Some('g') {
+                        if s == "g" {
+                            let last_row = doc.buffer.line_count().saturating_sub(1);
+                            let target = doc.vim.effective_count().saturating_sub(1);
+                            doc.cursor = (target.min(last_row), 0);
+                        }
+                        doc.vim.clear_operator_state();
                     } else if doc.vim.pending_operator == Some('f')
                         || doc.vim.pending_operator == Some('F')
                         || doc.vim.pending_operator == Some('t')
                         || doc.vim.pending_operator == Some('T')
                     {
-                        if let Some(ch) = s.chars().next() {
-                            let op = doc.vim.pending_operator.unwrap();
+                        if let Some(ch) = s.chars().next()
+                            && let Some(op) = doc.vim.pending_operator
+                        {
                             let forward = op == 'f' || op == 't';
                             let till = op == 't' || op == 'T';
                             doc.find_char_inline(ch, forward, till);
@@ -368,8 +377,10 @@ pub(crate) fn handle_vim_key(
                                 doc.repeat_find_char(true);
                             }
                             "f" | "F" | "t" | "T" => {
-                                doc.vim.pending_operator = Some(s.chars().next().unwrap());
-                                doc.vim.showcmd = s.to_string();
+                                if let Some(ch) = s.chars().next() {
+                                    doc.vim.pending_operator = Some(ch);
+                                    doc.vim.showcmd = s.to_string();
+                                }
                             }
                             "r" => {
                                 doc.vim.pending_operator = Some('r');
@@ -377,6 +388,20 @@ pub(crate) fn handle_vim_key(
                             }
                             "R" => {
                                 doc.vim.set_mode(akssora_editor::VimMode::Replace);
+                            }
+                            "G" => {
+                                let last_row = doc.buffer.line_count().saturating_sub(1);
+                                let target = doc
+                                    .vim
+                                    .count_prefix
+                                    .map(|n| n.saturating_sub(1))
+                                    .unwrap_or(last_row);
+                                doc.cursor = (target.min(last_row), 0);
+                                doc.vim.clear_operator_state();
+                            }
+                            "g" => {
+                                doc.vim.pending_operator = Some('g');
+                                doc.vim.showcmd = "g".to_string();
                             }
                             "d" => {
                                 doc.vim.pending_operator = Some('d');
@@ -432,6 +457,29 @@ pub(crate) fn handle_vim_key(
                         }
                     }
                 }
+                Key::Character(s) if ctrl => match s.as_str() {
+                    "d" => {
+                        for _ in 0..(visible_rows / 2).max(1) {
+                            doc.move_cursor_down_visual(false, visible_cols);
+                        }
+                    }
+                    "u" => {
+                        for _ in 0..(visible_rows / 2).max(1) {
+                            doc.move_cursor_up_visual(false, visible_cols);
+                        }
+                    }
+                    "f" => {
+                        for _ in 0..visible_rows.max(1) {
+                            doc.move_cursor_down_visual(false, visible_cols);
+                        }
+                    }
+                    "b" => {
+                        for _ in 0..visible_rows.max(1) {
+                            doc.move_cursor_up_visual(false, visible_cols);
+                        }
+                    }
+                    _ => {}
+                },
                 _ => {}
             }
         }

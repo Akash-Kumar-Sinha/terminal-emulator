@@ -199,7 +199,11 @@ impl App {
     }
 
     pub fn open_terminal_tab(&mut self) -> u64 {
-        let active_cwd = self.active_working_directory();
+        let active_cwd = if self.config.new_tab_inherit_cwd {
+            self.active_working_directory()
+        } else {
+            None
+        };
         self.open_terminal_tab_in(active_cwd.as_deref())
     }
 
@@ -208,7 +212,21 @@ impl App {
         let count = self.tab_manager.len() + 1;
         let title = format!("Terminal {count}");
         let (rows, cols) = self.default_grid_dims();
-        let terminal = match Terminal::new_in(rows, cols, cwd) {
+        let default_cwd_buf = if cwd.is_none() && !self.config.default_cwd.trim().is_empty() {
+            Some(std::path::PathBuf::from(self.config.default_cwd.trim()))
+        } else {
+            None
+        };
+        let effective_cwd = cwd.or(default_cwd_buf.as_deref());
+        let terminal = match Terminal::new_with_options(
+            rows,
+            cols,
+            Some(&self.config.default_shell),
+            &self.config.shell_args,
+            effective_cwd,
+            self.pty_waker.clone(),
+            self.config.scrollback_limit,
+        ) {
             Ok(t) => t,
             Err(e) => {
                 eprintln!("failed to start terminal: {e:?}");
@@ -246,27 +264,9 @@ impl App {
             .and_then(|f| f.to_str())
             .unwrap_or("document.txt")
             .to_string();
-        let (rows, cols) = self.default_grid_dims();
-        let terminal = Terminal::new(rows, cols).expect("terminal shell fallback");
         let tab_id = self
             .tab_manager
-            .add_tab(filename.clone(), TabKind::Editor { path: p });
-        let mut block = Block::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(filename),
-            terminal,
-        );
-        block.pane_id = Some(tab_id);
-        self.blocks.insert(tab_id, block);
+            .add_tab(filename, TabKind::Editor { path: p });
         self.split_manager.active_pane_id = Some(tab_id);
         self.layout_blocks();
         tab_id
@@ -284,28 +284,10 @@ impl App {
             return self.tab_manager.tabs()[pos].id;
         }
 
-        let (rows, cols) = self.default_grid_dims();
-        let terminal = Terminal::new(rows, cols).expect("terminal shell fallback");
         let title = format!("API: {ws}");
         let tab_id = self
             .tab_manager
-            .add_tab(title.clone(), TabKind::ApiTesting { workspace: ws });
-        let mut block = Block::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(title),
-            terminal,
-        );
-        block.pane_id = Some(tab_id);
-        self.blocks.insert(tab_id, block);
+            .add_tab(title, TabKind::ApiTesting { workspace: ws });
         self.split_manager.active_pane_id = Some(tab_id);
         self.layout_blocks();
         tab_id
@@ -324,27 +306,9 @@ impl App {
             return self.tab_manager.tabs()[pos].id;
         }
 
-        let (rows, cols) = self.default_grid_dims();
-        let terminal = Terminal::new(rows, cols).expect("terminal shell fallback");
         let tab_id = self
             .tab_manager
             .add_tab("Plugin Management", TabKind::PluginManagement);
-        let mut block = Block::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some("Plugin Management".to_string()),
-            terminal,
-        );
-        block.pane_id = Some(tab_id);
-        self.blocks.insert(tab_id, block);
         self.split_manager.active_pane_id = Some(tab_id);
         self.layout_blocks();
         tab_id
@@ -373,25 +337,7 @@ impl App {
             return self.tab_manager.tabs()[pos].id;
         }
 
-        let (rows, cols) = self.default_grid_dims();
-        let terminal = Terminal::new(rows, cols).expect("terminal shell fallback");
         let tab_id = self.tab_manager.add_tab("Settings", TabKind::Settings);
-        let mut block = Block::new(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some("Settings".to_string()),
-            terminal,
-        );
-        block.pane_id = Some(tab_id);
-        self.blocks.insert(tab_id, block);
         self.split_manager.active_pane_id = Some(tab_id);
         self.layout_blocks();
         tab_id
@@ -442,6 +388,7 @@ impl App {
         self.editor_active_file = Some(path_buf.clone());
         self.explorer.active_editor_file = Some(path_buf.clone());
         self.refresh_git_status();
+        self.request_active_file_blame(&path_buf);
 
         if !self.editor_documents.contains_key(&path_buf) {
             let mut doc = if !path_buf.exists() {
@@ -546,12 +493,14 @@ impl App {
             self.command_buffers.remove(&removed.id);
             self.last_executed_commands.remove(&removed.id);
             self.pane_custom_names.remove(&removed.id);
+            self.background.cached_pane_states.remove(&removed.id);
             if let Some(tree) = self.split_trees.remove(&removed.id) {
                 for pane_id in tree.all_leaf_ids() {
                     self.editors.remove(&pane_id);
                     self.command_buffers.remove(&pane_id);
                     self.last_executed_commands.remove(&pane_id);
                     self.pane_custom_names.remove(&pane_id);
+                    self.background.cached_pane_states.remove(&pane_id);
                     self.terminal_code_reviews.remove(&pane_id);
                     if let Some(mut block) = self.blocks.remove(&pane_id) {
                         block.shell.kill();

@@ -7,3 +7,6 @@ authors.workspace = true
 description = "Configuration and theme management for Akssora terminal"
 
 [dependencies]
+akssora-theme.workspace = true
+serde.workspace = true
+serde_json.workspace = true

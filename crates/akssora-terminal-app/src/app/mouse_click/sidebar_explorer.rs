@@ -110,6 +110,56 @@ impl App {
             return true;
         }
 
+        // INFO: Git Sidebar right-panel section toggle clicks
+        if self.git_intel.is_open {
+            let (win_w, win_h) = self
+                .state
+                .as_ref()
+                .map(|s| (s.size().0 as f32, s.size().1 as f32))
+                .unwrap_or((
+                    self.config.window.width as f32,
+                    self.config.window.height as f32,
+                ));
+            let git_x = (win_w - self.git_intel.width).max(sb_w + self.explorer.effective_width());
+            if mx >= git_x && mx <= win_w && my >= top_h {
+                let hdr_h = akssora_terminal_ui::GitIntelligenceUi::HEADER_HEIGHT;
+                if my < top_h + hdr_h {
+                    return true;
+                }
+                let sec_h = akssora_terminal_ui::GitIntelligenceUi::SECTION_HEADER_HEIGHT;
+                let row_h = akssora_terminal_ui::GitIntelligenceUi::ROW_HEIGHT;
+                let viewport_h = (win_h - top_h - hdr_h).max(0.0);
+                let mut cur_y = top_h + hdr_h + 6.0 - self.git_intel.scroll_y;
+                for &section in akssora_terminal_ui::GitSidebarSection::ALL {
+                    if my >= cur_y && my < cur_y + sec_h {
+                        self.git_intel.toggle_section(section);
+                        let max_scroll = self.git_intel.max_sidebar_scroll(viewport_h);
+                        self.git_intel.scroll_y = self.git_intel.scroll_y.clamp(0.0, max_scroll);
+                        if let Some(win) = self.window.as_ref() {
+                            win.request_redraw();
+                        }
+                        return true;
+                    }
+                    cur_y += sec_h;
+                    let count = self.git_intel.section_item_count(section);
+                    if count > 0 {
+                        if section == akssora_terminal_ui::GitSidebarSection::History
+                            && my >= cur_y
+                            && my < cur_y + count as f32 * row_h
+                        {
+                            self.git_intel.graph_modal_open = !self.git_intel.graph_modal_open;
+                            if let Some(win) = self.window.as_ref() {
+                                win.request_redraw();
+                            }
+                            return true;
+                        }
+                        cur_y += count as f32 * row_h;
+                    }
+                }
+                return true;
+            }
+        }
+
         false
     }
 }

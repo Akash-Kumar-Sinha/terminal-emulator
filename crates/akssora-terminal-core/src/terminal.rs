@@ -1,5 +1,5 @@
-use akssora_terminal_parser::TerminalParser;
-use akssora_terminal_pty::{PtyEvent, PtySession};
+use akssora_terminal_parser::{ShellEvent, TerminalParser};
+use akssora_terminal_pty::{PtyEvent, PtySession, PtyWaker};
 use akssora_terminal_screen::{Cell, TerminalGrid};
 
 // INFO: Central terminal subsystem coordinator linking pseudo-terminal I/O, escape parser, and visual grid.
@@ -16,17 +16,55 @@ impl Terminal {
     }
 
     pub fn new_in(rows: usize, cols: usize, cwd: Option<&std::path::Path>) -> anyhow::Result<Self> {
-        let pty = PtySession::spawn_in(rows as u16, cols as u16, cwd)?;
+        Self::new_with_waker(rows, cols, cwd, None)
+    }
+
+    pub fn new_with_waker(
+        rows: usize,
+        cols: usize,
+        cwd: Option<&std::path::Path>,
+        waker: Option<PtyWaker>,
+    ) -> anyhow::Result<Self> {
+        Self::new_with_options(rows, cols, None, &[], cwd, waker, 10_000)
+    }
+
+    pub fn new_with_options(
+        rows: usize,
+        cols: usize,
+        shell: Option<&str>,
+        shell_args: &[String],
+        cwd: Option<&std::path::Path>,
+        waker: Option<PtyWaker>,
+        scrollback_limit: usize,
+    ) -> anyhow::Result<Self> {
+        let pty = PtySession::spawn_shell_in_with_waker(
+            shell,
+            shell_args,
+            rows as u16,
+            cols as u16,
+            cwd,
+            waker,
+        )?;
+        let mut grid = TerminalGrid::new(rows, cols);
+        grid.set_scrollback_limit(scrollback_limit);
         Ok(Self {
             parser: TerminalParser::new(),
-            grid: TerminalGrid::new(rows, cols),
+            grid,
             pty,
             closed: false,
         })
     }
 
+    pub fn set_scrollback_limit(&mut self, limit: usize) {
+        self.grid.set_scrollback_limit(limit);
+    }
+
     pub fn process_id(&self) -> Option<u32> {
         self.pty.process_id()
+    }
+
+    pub fn drain_shell_events(&mut self) -> Vec<ShellEvent> {
+        self.parser.drain_shell_events()
     }
 
     pub fn osc_title(&self) -> Option<&str> {
@@ -47,19 +85,30 @@ impl Terminal {
         })
     }
 
-    // INFO: Pumps queued PTY events in bounded batches (max 64 chunks = 256KB per pump cycle) to prevent UI thread starvation.
+    // INFO: Pumps queued PTY events in bounded batches (max 512KB per pump cycle) to prevent UI thread starvation.
     pub fn pump(&mut self) -> bool {
+        self.pump_batch().0
+    }
+
+    // INFO: Returns (changed, has_more) so the event loop only schedules another redraw when more data remains buffered.
+    pub fn pump_batch(&mut self) -> (bool, bool) {
+        const MAX_PUMP_BYTES: usize = 512 * 1024;
         let mut changed = false;
-        let mut batch_count = 0;
+        let mut total_bytes = 0usize;
+        let mut has_more = false;
         loop {
-            if batch_count >= 64 {
+            if total_bytes >= MAX_PUMP_BYTES {
+                has_more = true;
                 break;
             }
             match self.pty.poll() {
                 Some(PtyEvent::Data(bytes)) => {
+                    total_bytes += bytes.len();
                     self.parser.advance(&mut self.grid, &bytes);
+                    for resp in self.parser.drain_responses() {
+                        let _ = self.pty.write_input(&resp);
+                    }
                     changed = true;
-                    batch_count += 1;
                 }
                 Some(PtyEvent::Closed) => {
                     self.closed = true;
@@ -68,7 +117,7 @@ impl Terminal {
                 None => break,
             }
         }
-        changed
+        (changed, has_more)
     }
 
     pub fn send(&mut self, bytes: &[u8]) {
@@ -96,6 +145,14 @@ impl Terminal {
         self.grid.cursor()
     }
 
+    pub fn abs_cursor_row(&self) -> usize {
+        self.grid.abs_cursor_row()
+    }
+
+    pub fn extract_abs_lines(&self, start_abs: usize, end_abs: usize) -> Vec<String> {
+        self.grid.extract_abs_lines(start_abs, end_abs)
+    }
+
     pub fn content_rows(&self) -> usize {
         self.grid.content_rows()
     }
@@ -118,6 +175,14 @@ impl Terminal {
 
     pub fn reset_scroll(&mut self) {
         self.grid.reset_scroll();
+    }
+
+    pub fn is_alt_screen(&self) -> bool {
+        self.grid.is_alt_screen()
+    }
+
+    pub fn cursor_visible(&self) -> bool {
+        self.grid.cursor_visible()
     }
 
     pub fn is_closed(&self) -> bool {

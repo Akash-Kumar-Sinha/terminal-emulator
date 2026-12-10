@@ -1,7 +1,7 @@
 use akssora_terminal_config::Theme;
 use akssora_terminal_ui::{Header, HeaderItem};
 
-use crate::quad::{push_quad, push_rounded_rect};
+use crate::quad::push_rounded_rect;
 use crate::vertex::GlyphVertex;
 
 // INFO: Renders the minimal outline sidebar toggle button with zinc hover, blue accent, and directional state.
@@ -19,10 +19,12 @@ pub fn render_sidebar_toggle_button(
     let is_focused = header.is_sidebar_toggle_focused;
     let is_active = header.is_sidebar_toggle_active;
 
-    // 1. Button container background (completely transparent in default state)
+    // 1. Button container background (borderless surface contrast for hover, focus, active)
     if is_hovered || is_focused || is_active {
         let bg_col = if is_active {
             theme.header_button_active_background
+        } else if is_focused {
+            theme.accent_subtle
         } else {
             theme.header_button_hover_background
         };
@@ -41,92 +43,27 @@ pub fn render_sidebar_toggle_button(
         );
     }
 
-    // 2. Restrained accent focus ring on keyboard focus
-    if is_focused {
-        let ring_pad = 1.0;
-        let rx0 = bx - ring_pad;
-        let ry0 = by - ring_pad;
-        let rx1 = bx + btn_w + ring_pad;
-        let ry1 = by + btn_h + ring_pad;
-        let r = 5.0 + ring_pad;
-        push_quad(
-            verts,
-            rx0 + r,
-            ry0,
-            rx1 - r,
-            ry0 + 1.0,
-            solid_uv,
-            solid_uv,
-            theme.header_button_focus_ring,
-            screen_w,
-            screen_h,
-        );
-        push_quad(
-            verts,
-            rx0 + r,
-            ry1 - 1.0,
-            rx1 - r,
-            ry1,
-            solid_uv,
-            solid_uv,
-            theme.header_button_focus_ring,
-            screen_w,
-            screen_h,
-        );
-        push_quad(
-            verts,
-            rx0,
-            ry0 + r,
-            rx0 + 1.0,
-            ry1 - r,
-            solid_uv,
-            solid_uv,
-            theme.header_button_focus_ring,
-            screen_w,
-            screen_h,
-        );
-        push_quad(
-            verts,
-            rx1 - 1.0,
-            ry0 + r,
-            rx1,
-            ry1 - r,
-            solid_uv,
-            solid_uv,
-            theme.header_button_focus_ring,
-            screen_w,
-            screen_h,
-        );
-    }
+    // 3. @akssoraui/panel-right-icon vector geometry
+    let size = akssora_icons::PanelRightIcon::SIZE;
+    let ix = (bx + (btn_w - size) * 0.5).round();
+    let iy = (by + (btn_h - size) * 0.5).round();
 
-    // 3. Crisp outline icon geometry
-    let stroke = 1.0;
-    let ix = (bx + (btn_w - akssora_icons::SidebarToggleIcon::WIDTH) * 0.5).round();
-    let iy = (by + (btn_h - akssora_icons::SidebarToggleIcon::HEIGHT) * 0.5).round();
-
-    let stroke_col = if is_focused || is_active || is_hovered {
-        theme.text_primary
+    let fill_col = if is_focused || is_active || is_hovered || header.is_sidebar_expanded {
+        theme.text_muted
     } else {
-        theme.text_secondary
+        [0.48, 0.48, 0.54, 1.0]
     };
-
-    let panel_col = if is_hovered || is_focused || is_active {
-        theme.text_primary
+    let cutout_col = if is_active {
+        theme.header_button_active_background
+    } else if is_hovered || is_focused {
+        theme.header_button_hover_background
     } else {
-        theme.text_secondary
+        theme.header_background
     };
 
     let mut sink =
         crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
-    akssora_icons::SidebarToggleIcon::draw(
-        &mut sink,
-        ix,
-        iy,
-        stroke,
-        header.is_sidebar_expanded,
-        stroke_col,
-        panel_col,
-    );
+    akssora_icons::PanelRightIcon::draw(&mut sink, ix, iy, size, fill_col, cutout_col);
 }
 
 #[cfg(test)]
@@ -173,7 +110,7 @@ mod tests {
         );
         assert!(hover_verts.len() > default_count);
 
-        // 3. Focus State: Restrained blue accent focus ring adds additional border quads
+        // 3. Focus State: Non-border accent-tinted surface highlight
         let mut focus_verts = Vec::new();
         header.hovered_item = None;
         header.is_sidebar_toggle_focused = true;
@@ -186,7 +123,7 @@ mod tests {
             800.0,
             600.0,
         );
-        assert!(focus_verts.len() > hover_verts.len());
+        assert_eq!(focus_verts.len(), hover_verts.len());
 
         // 4. Closed vs Open State: Directional chevron vs panel fill quad
         let mut closed_verts = Vec::new();

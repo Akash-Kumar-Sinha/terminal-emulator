@@ -1,4 +1,6 @@
-// INFO: Upward chevron / arrow icon for open dropdowns and context expansion top.
+use crate::sink::IconSink;
+
+// INFO: Upward chevron icon for open dropdowns and context expansion top.
 pub struct ChevronUpIcon;
 
 impl ChevronUpIcon {
@@ -7,15 +9,27 @@ impl ChevronUpIcon {
     pub const GLYPH_LARGE: &'static str = "\u{25B2}";
     pub const CHAR_SMALL: char = '\u{25B4}';
     pub const CHAR_LARGE: char = '\u{25B2}';
+    pub const SIZE: f32 = 8.0;
+
+    pub fn draw<S: IconSink>(sink: &mut S, cx: f32, cy: f32, stroke: f32, color: [f32; 4]) {
+        let hw = Self::SIZE * 0.45;
+        let hh = Self::SIZE * 0.28;
+        sink.push_line(cx - hw, cy + hh, cx, cy - hh, stroke, color);
+        sink.push_line(cx, cy - hh, cx + hw, cy + hh, stroke, color);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sink::MockIconSink;
 
     #[test]
     fn test_chevron_up_icon() {
         assert_eq!(ChevronUpIcon::GLYPH_SMALL, "\u{25B4}");
         assert_eq!(ChevronUpIcon::GLYPH_LARGE, "\u{25B2}");
+        let mut sink = MockIconSink::default();
+        ChevronUpIcon::draw(&mut sink, 10.0, 10.0, 1.2, [1.0; 4]);
+        assert_eq!(sink.lines.len(), 2);
     }
 }

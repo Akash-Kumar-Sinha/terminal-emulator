@@ -1,8 +1,3 @@
-use std::collections::HashMap;
-
-use akssora_terminal_config::{TabLayoutPreference, Theme};
-use akssora_terminal_ui::{Block, Header, PaneTree, Sidebar, TabManager, Tooltip};
-
 use crate::font::FontManager;
 use crate::glyph_atlas::GlyphAtlas;
 pub use crate::glyph_atlas::GlyphInfo;
@@ -10,11 +5,20 @@ use crate::glyph_pipeline::create_glyph_pipeline;
 use crate::quad::push_quad;
 use crate::render_block::{render_drop_indicator, render_terminal_blocks};
 use crate::render_confirm_exit::render_confirm_exit_dialog;
+use crate::render_context::RenderFrameContext;
 use crate::render_header::render_header_bar;
 use crate::render_settings::render_settings_panel;
 use crate::render_sidebar::render_sidebar_panel;
 use crate::render_tooltip::render_tooltip;
 use crate::vertex::GlyphVertex;
+
+// Unused imports kept out; RenderFrameContext supplies frame state.
+#[allow(unused_imports)]
+use akssora_terminal_config::{TabLayoutPreference, Theme};
+#[allow(unused_imports)]
+use akssora_terminal_ui::{Block, Header, PaneTree, Sidebar, TabManager, Tooltip};
+#[allow(unused_imports)]
+use std::collections::HashMap;
 
 // INFO: GPU text and 2D quad rendering pipeline coordinating atlas caching and frame draw passes.
 pub struct GlyphRenderer {
@@ -23,6 +27,7 @@ pub struct GlyphRenderer {
     vertex_capacity: usize,
     vertex_count: u32,
     atlas: GlyphAtlas,
+    verts: Vec<GlyphVertex>,
 }
 
 impl GlyphRenderer {
@@ -44,6 +49,7 @@ impl GlyphRenderer {
             vertex_capacity,
             vertex_count: 0,
             atlas,
+            verts: Vec::with_capacity(vertex_capacity),
         }
     }
 
@@ -89,8 +95,10 @@ impl GlyphRenderer {
         screen_h: f32,
     ) {
         let end_x = start_x + max_w;
+        let mut prev_ch = None;
         for ch in text.chars() {
-            if start_x + fonts.cell_w > end_x {
+            let adv = fonts.advance_for_char(ch, prev_ch, bold);
+            if start_x + adv > end_x {
                 break;
             }
             if ch != ' '
@@ -111,67 +119,78 @@ impl GlyphRenderer {
                     screen_h,
                 );
             }
-            start_x += fonts.cell_w;
+            start_x += adv;
+            prev_ch = Some(ch);
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        header: &Header,
-        blocks: &[&Block],
-        fonts: &FontManager,
-        ui_fonts: &FontManager,
-        theme: &Theme,
-        config: &akssora_terminal_config::Config,
-        active_settings_tab: akssora_terminal_ui::SettingsTab,
-        settings_search_query: &str,
-        conflicts: &[akssora_terminal_config::ConflictWarning],
         screen_w: f32,
         screen_h: f32,
-        sidebar: &Sidebar,
-        tab_manager: &TabManager,
-        tab_layout: TabLayoutPreference,
-        split_trees: &HashMap<u64, PaneTree>,
-        active_pane_id: Option<u64>,
-        active_tooltip: Option<&Tooltip>,
-        hovered_setting_action: Option<akssora_terminal_ui::SettingsAction>,
-        layout_dropdown_open: bool,
-        line_number_dropdown_open: bool,
-        confirm_exit: bool,
-        drop_indicator: Option<(f32, f32, f32, f32)>,
-        sessions: Option<&[akssora_terminal_ui::SessionRowData]>,
-        context_menu: Option<&akssora_terminal_ui::ContextMenu>,
-        explorer: Option<&akssora_terminal_ui::ExplorerUi>,
-        editor_documents: &std::collections::HashMap<std::path::PathBuf, akssora_editor::Document>,
-        active_editor: Option<&akssora_editor::Document>,
-        file_tabs: &[akssora_terminal_ui::EditorFileTab],
-        hovered_file_tab: Option<usize>,
-        hovered_file_close: Option<usize>,
-        hovered_file_toolbar: Option<akssora_terminal_ui::EditorToolbarAction>,
-        quick_search: Option<&akssora_terminal_ui::QuickSearchUi>,
-        editor_scrollbars: Option<(
-            &akssora_terminal_ui::Scrollbar,
-            &akssora_terminal_ui::Scrollbar,
-        )>,
-        hovered_editor_gutter: Option<(usize, Option<akssora_editor::GutterActionKind>)>,
-        unsaved_changes_prompt: Option<&str>,
-        code_review: Option<&akssora_terminal_ui::CodeReviewModel>,
-        hovered_code_review_action: Option<&akssora_terminal_ui::CodeReviewAction>,
+        ctx: &RenderFrameContext<'_>,
     ) {
-        let mut verts: Vec<GlyphVertex> = Vec::new();
+        let RenderFrameContext {
+            fonts,
+            ui_fonts,
+            theme,
+            config,
+            active_settings_tab,
+            settings_search_query,
+            settings_scroll_offset,
+            settings_rebinding_action,
+            settings_editing_color,
+            settings_status_message,
+            conflicts,
+            header,
+            blocks,
+            sidebar,
+            tab_manager,
+            tab_layout,
+            split_trees,
+            active_pane_id,
+            active_tooltip,
+            hovered_setting_action,
+            layout_dropdown_open,
+            line_number_dropdown_open,
+            confirm_exit,
+            drop_indicator,
+            sessions,
+            context_menu,
+            explorer,
+            editor_documents,
+            active_editor,
+            file_tabs,
+            hovered_file_tab,
+            hovered_file_close,
+            hovered_file_toolbar,
+            quick_search,
+            editor_scrollbars,
+            hovered_editor_gutter,
+            unsaved_changes_prompt,
+            code_review,
+            hovered_code_review_action,
+            command_history,
+            git_intel,
+        } = *ctx;
+        let mut verts = std::mem::take(&mut self.verts);
+        verts.clear();
         let show_sidebar = tab_layout.show_sidebar();
         let sb_w = sidebar.effective_width(show_sidebar);
         let exp_w = explorer.map(|e| e.effective_width()).unwrap_or(0.0);
+        let git_w = git_intel
+            .filter(|g| g.is_open)
+            .map(|g| g.width)
+            .unwrap_or(0.0);
         let top_h = header.total_height(tab_layout.includes_title_bar());
         let solid_uv = self.atlas.solid_uv;
         let circle_uv = self.atlas.circle_uv;
 
         let ws_x = sb_w + exp_w;
         let ws_y = top_h;
-        let ws_w = (screen_w - ws_x).max(0.0);
+        let ws_w = (screen_w - ws_x - git_w).max(0.0);
         let ws_h = (screen_h - top_h).max(0.0);
 
         let is_settings = tab_manager
@@ -207,6 +226,10 @@ impl GlyphRenderer {
                 config,
                 active_settings_tab,
                 settings_search_query,
+                settings_scroll_offset,
+                settings_rebinding_action,
+                settings_editing_color,
+                settings_status_message,
                 conflicts,
                 tab_layout,
                 hovered_setting_action,
@@ -261,8 +284,10 @@ impl GlyphRenderer {
                     queue,
                     fonts,
                     theme,
+                    config,
                     blocks,
                     active_pane_id,
+                    command_history,
                     &mut verts,
                     solid_uv,
                     circle_uv,
@@ -270,22 +295,7 @@ impl GlyphRenderer {
                     screen_h,
                 );
 
-                // 2. Vertical split divider (clean, subtle 1px divider; no colored border effect)
-                let divider_color = theme.border_subtle;
-                crate::quad::push_quad(
-                    &mut verts,
-                    div_x,
-                    ws_y,
-                    div_x + 1.0,
-                    ws_y + ws_h,
-                    solid_uv,
-                    solid_uv,
-                    divider_color,
-                    screen_w,
-                    screen_h,
-                );
-
-                // 3. Code Review panel on the right
+                // 2. Code Review panel on the right (surface-separated, borderless)
                 crate::render_code_review_panel(
                     self,
                     queue,
@@ -322,6 +332,8 @@ impl GlyphRenderer {
                 hovered_file_toolbar,
                 editor_scrollbars,
                 hovered_editor_gutter,
+                git_intel,
+                &config.git_intelligence,
                 ws_x,
                 ws_y,
                 ws_w,
@@ -339,8 +351,10 @@ impl GlyphRenderer {
                 queue,
                 fonts,
                 theme,
+                config,
                 blocks,
                 active_pane_id,
+                command_history,
                 &mut verts,
                 solid_uv,
                 circle_uv,
@@ -412,6 +426,23 @@ impl GlyphRenderer {
             );
         }
 
+        // 3.1.1 GitLens-inspired Git Intelligence Sidebar & Commit Graph overlay
+        if let Some(gi) = git_intel {
+            if gi.is_open && git_w > 0.0 {
+                let git_x = (screen_w - git_w).max(ws_x);
+                crate::render_git_sidebar_panel(
+                    self, queue, ui_fonts, theme, gi, git_x, top_h, &mut verts, solid_uv,
+                    circle_uv, screen_w, screen_h,
+                );
+            }
+            if gi.graph_modal_open {
+                crate::render_commit_graph_overlay(
+                    self, queue, ui_fonts, theme, gi, ws_x, ws_y, ws_w, ws_h, &mut verts, solid_uv,
+                    circle_uv, screen_w, screen_h,
+                );
+            }
+        }
+
         // INFO: 3.2 Command-palette quick file search overlay
         if let Some(qs) = quick_search {
             crate::render_quick_search::render_quick_search_overlay(
@@ -420,6 +451,23 @@ impl GlyphRenderer {
                 ui_fonts,
                 theme,
                 qs,
+                &mut verts,
+                solid_uv,
+                circle_uv,
+                screen_w,
+                screen_h,
+                header.height,
+            );
+        }
+
+        // INFO: 3.2.1 Structured command history overlay
+        if let Some(ch) = command_history {
+            crate::render_command_history_overlay(
+                self,
+                queue,
+                ui_fonts,
+                theme,
+                ch,
                 &mut verts,
                 solid_uv,
                 circle_uv,
@@ -448,9 +496,9 @@ impl GlyphRenderer {
 
         if is_settings {
             if layout_dropdown_open
-                && active_settings_tab == akssora_terminal_ui::SettingsTab::General
+                && active_settings_tab == akssora_terminal_ui::SettingsTab::Workspace
             {
-                crate::render_settings_layout::render_tab_layout_dropdown_list(
+                crate::render_settings::render_layout_dropdown_list(
                     self,
                     queue,
                     ui_fonts,
@@ -462,6 +510,7 @@ impl GlyphRenderer {
                     ws_w,
                     &mut verts,
                     solid_uv,
+                    circle_uv,
                     screen_w,
                     screen_h,
                 );
@@ -478,6 +527,7 @@ impl GlyphRenderer {
                     hovered_setting_action,
                     ws_x,
                     ws_y,
+                    ws_w,
                     &mut verts,
                     solid_uv,
                     circle_uv,
@@ -521,6 +571,7 @@ impl GlyphRenderer {
 
         self.vertex_count = verts.len() as u32;
         if verts.is_empty() {
+            self.verts = verts;
             return;
         }
 
@@ -536,6 +587,7 @@ impl GlyphRenderer {
         }
 
         queue.write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&verts));
+        self.verts = verts;
     }
 
     pub fn draw<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>) {

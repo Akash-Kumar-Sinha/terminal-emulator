@@ -75,21 +75,51 @@ pub fn render_editor_tabs(
             );
         }
 
-        // Tab label with file icon, unsaved change indicator, preview style, pin indicator
-        let mut label = String::new();
+        // Native vector file icon + optional dirty dot
+        let mut content_x = tx + 10.0;
         if tab.is_dirty {
-            label.push_str(akssora_icons::DirtyCircleIcon::GLYPH_SPACE);
+            push_rounded_rect(
+                verts,
+                content_x,
+                ty + th * 0.5 - 2.5,
+                content_x + 5.0,
+                ty + th * 0.5 + 2.5,
+                2.5,
+                circle_uv,
+                solid_uv,
+                theme.accent,
+                screen_w,
+                screen_h,
+            );
+            content_x += 9.0;
         }
-        if tab.is_pinned {
-            label.push_str(akssora_icons::PinIcon::GLYPH_SPACE);
+
+        let icon_col = if tab.is_active {
+            theme.text_primary
+        } else {
+            theme.text_secondary
+        };
+        {
+            let mut sink = crate::icon_sink::VertexIconSink::new(
+                verts, solid_uv, circle_uv, screen_w, screen_h,
+            );
+            akssora_icons::draw_file_icon(
+                &mut sink,
+                &tab.title,
+                false,
+                content_x + 5.0,
+                ty + th * 0.5,
+                11.0,
+                icon_col,
+            );
         }
-        let icon = akssora_icons::file_type_icon(&tab.title);
-        label.push_str(icon);
-        label.push(' ');
-        label.push_str(&tab.title);
-        if tab.is_preview {
-            label.push_str(" (preview)");
-        }
+        content_x += 15.0;
+
+        let raw_label = if tab.is_preview {
+            format!("{} (preview)", tab.title)
+        } else {
+            tab.title.clone()
+        };
 
         let text_col = if tab.is_active {
             theme.text_primary
@@ -97,18 +127,26 @@ pub fn render_editor_tabs(
             theme.text_secondary
         };
 
-        let badge_reserve = if tab.git_status.is_some() { 16.0 } else { 0.0 };
-        let label_max_w = (tw - 32.0 - badge_reserve).max(10.0);
+        let right_reserve = if tab.git_status.is_some() { 40.0 } else { 24.0 };
+        let label_max_w = (tx + tw - content_x - right_reserve).max(10.0);
+        let char_limit = (label_max_w / ui_fonts.cell_w.max(1.0)).floor() as usize;
+        let label = if raw_label.chars().count() > char_limit && char_limit > 3 {
+            let truncated: String = raw_label.chars().take(char_limit - 3).collect();
+            format!("{truncated}...")
+        } else {
+            raw_label
+        };
+
         renderer.render_text(
             queue,
             ui_fonts,
             verts,
             &label,
-            tx + 8.0,
+            content_x,
             ty + (th - ui_fonts.cell_h) * 0.5,
             label_max_w,
             text_col,
-            false,
+            tab.is_active,
             screen_w,
             screen_h,
         );
@@ -157,43 +195,35 @@ pub fn render_editor_tabs(
             } else {
                 theme.text_muted
             };
-            renderer.render_text(
-                queue,
-                ui_fonts,
-                verts,
-                akssora_icons::CloseIcon::GLYPH,
-                cx + 3.0,
-                cy + (ch - ui_fonts.cell_h) * 0.5,
-                cw,
+            let mut sink = crate::icon_sink::VertexIconSink::new(
+                verts, solid_uv, circle_uv, screen_w, screen_h,
+            );
+            akssora_icons::CloseIcon::draw(
+                &mut sink,
+                cx + cw * 0.5,
+                cy + ch * 0.5,
+                1.15,
                 close_col,
-                false,
-                screen_w,
-                screen_h,
             );
         }
     }
 
-    // INFO: Editor toolbar controls rendered on the right side of the tab bar
+    // INFO: Editor toolbar controls rendered on the right side of the tab bar using native vector icons
     let mut actions = Vec::new();
     if doc.is_markdown() {
         actions.push((
             EditorToolbarAction::TogglePreview,
-            akssora_icons::PreviewIcon::GLYPH,
             doc.markdown_mode == MarkdownViewMode::Preview,
         ));
         actions.push((
             EditorToolbarAction::ToggleSplitPreview,
-            akssora_icons::SplitPreviewIcon::GLYPH,
             doc.markdown_mode == MarkdownViewMode::Split,
         ));
     }
-    actions.push((
-        EditorToolbarAction::ToggleInlineDiff,
-        akssora_icons::InlineDiffIcon::GLYPH,
-        doc.inline_diff,
-    ));
+    actions.push((EditorToolbarAction::ToggleBlame, false));
+    actions.push((EditorToolbarAction::ToggleInlineDiff, doc.inline_diff));
 
-    for (action, icon_text, is_selected) in actions {
+    for (action, is_selected) in actions {
         let (bx, by, bw, bh) = EditorTabBar::toolbar_rect(action, ws_x, ws_y, ws_w);
         let is_hovered = hovered_toolbar == Some(action);
 
@@ -212,7 +242,7 @@ pub fn render_editor_tabs(
                 by,
                 bx + bw,
                 by + bh,
-                3.0,
+                4.0,
                 circle_uv,
                 solid_uv,
                 btn_bg,
@@ -229,20 +259,26 @@ pub fn render_editor_tabs(
             theme.text_secondary
         };
 
-        let text_x = bx + (bw - ui_fonts.cell_w * icon_text.len() as f32) * 0.5;
-        let text_y = by + (bh - ui_fonts.cell_h) * 0.5;
-        renderer.render_text(
-            queue,
-            ui_fonts,
-            verts,
-            icon_text,
-            text_x,
-            text_y,
-            bw,
-            icon_col,
-            is_selected,
-            screen_w,
-            screen_h,
-        );
+        let cx = bx + bw * 0.5;
+        let cy = by + bh * 0.5;
+        let mut sink =
+            crate::icon_sink::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
+        match action {
+            EditorToolbarAction::TogglePreview => {
+                akssora_icons::EyeIcon::draw(&mut sink, cx, cy, 12.0, true, icon_col);
+            }
+            EditorToolbarAction::ToggleSplitPreview => {
+                akssora_icons::SplitPaneIcon::draw(&mut sink, cx, cy, 12.0, icon_col);
+            }
+            EditorToolbarAction::ToggleInlineDiff => {
+                akssora_icons::GitMergeIcon::draw(&mut sink, cx, cy, 12.0, icon_col);
+            }
+            EditorToolbarAction::ToggleBlame => {
+                akssora_icons::GitBlameIcon::draw(&mut sink, cx, cy, 12.0, icon_col);
+            }
+            EditorToolbarAction::FormatDocument => {
+                akssora_icons::EditorSessionIcon::draw(&mut sink, cx, cy, 12.0, icon_col);
+            }
+        }
     }
 }

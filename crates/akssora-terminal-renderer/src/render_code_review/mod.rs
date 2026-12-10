@@ -1,4 +1,5 @@
 pub mod cards;
+pub mod context_panel;
 pub mod dialog;
 pub mod header;
 pub mod line_popup;
@@ -64,8 +65,8 @@ pub fn render_code_review_panel(
     // ── 2. Main Diff Viewport (Multi-File Cards on right) ──────────────────────
     let (dvx, dvy, dvw, dvh) = CodeReviewLayout::diff_viewport_rect(model, ws_x, ws_y, ws_w, ws_h);
 
-    let card_x = dvx + 16.0;
-    let card_w = (dvw - 32.0).max(100.0);
+    let card_x = dvx + 20.0;
+    let card_w = (dvw - 40.0).max(100.0);
     let total_content_h = model.total_diff_content_height(dvh);
     let max_diff_scroll = (total_content_h - dvh).max(0.0);
     let clamped_diff_scroll = model.diff_scroll_y.clamp(0.0, max_diff_scroll);
@@ -172,6 +173,29 @@ pub fn render_code_review_panel(
         screen_w,
         screen_h,
     );
+
+    // ── 3.5 Optional Right Review Context Drawer ─────────────────────────────
+    if let Some((cx, cy, cw, ch)) =
+        CodeReviewLayout::context_panel_rect(model, ws_x, ws_y, ws_w, ws_h)
+    {
+        context_panel::render_context_panel(
+            renderer,
+            queue,
+            ui_fonts,
+            theme,
+            model,
+            hovered_action,
+            cx,
+            cy,
+            cw,
+            ch,
+            verts,
+            solid_uv,
+            circle_uv,
+            screen_w,
+            screen_h,
+        );
+    }
 
     // ── 3. Left Sidebar (Changed Files List & Tree View) ───────────────────────
     sidebar::render_sidebar(

@@ -40,21 +40,7 @@ pub fn render_header(
         screen_w,
         screen_h,
     );
-    // Divider line below header
-    push_quad(
-        verts,
-        ws_x,
-        ws_y + header_h - 1.0,
-        ws_x + ws_w,
-        ws_y + header_h,
-        solid_uv,
-        solid_uv,
-        theme.code_review_header_divider,
-        screen_w,
-        screen_h,
-    );
-
-    // INFO: Sidebar collapse/expand toggle button.
+    // INFO: Sidebar collapse/expand toggle button (borderless header).
     let (sx, sy, sw, sh) = CodeReviewLayout::sidebar_toggle_btn_rect(ws_x, ws_y);
     let is_sb_hovered = hovered_action == Some(&CodeReviewAction::ToggleSidebar);
     let is_expanded = model.sidebar_expanded;
@@ -134,7 +120,7 @@ pub fn render_header(
     } else {
         "Collapse All"
     };
-    let text_w = toggle_label.len() as f32 * ui_fonts.cell_w;
+    let text_w = ui_fonts.measure_text_width(toggle_label, false);
     let text_x = tx + (tw - text_w) * 0.5;
     let text_y = ty + (th - ui_cell_h) * 0.5;
     renderer.render_text(
@@ -150,6 +136,95 @@ pub fn render_header(
         screen_w,
         screen_h,
     );
+
+    // Compact Review Summary + Toolbar (when space permits)
+    let (rev_done, rev_total) = model.reviewed_progress();
+    let summary_x = tx + tw + 14.0;
+    let max_summary_w = (ws_w - 360.0 - (summary_x - ws_x)).max(0.0);
+    if max_summary_w > 70.0 {
+        let summary_text = format!("{}  ·  {}/{}", model.branch, rev_done, rev_total);
+        renderer.render_text(
+            queue,
+            ui_fonts,
+            verts,
+            &summary_text,
+            summary_x,
+            text_y,
+            max_summary_w,
+            theme.text_muted,
+            false,
+            screen_w,
+            screen_h,
+        );
+    }
+
+    if ws_w >= 540.0 {
+        let toolbar_specs: [((f32, f32, f32, f32), CodeReviewAction, &str, bool); 3] = [
+            (
+                CodeReviewLayout::refresh_btn_rect(ws_x, ws_y, ws_w),
+                CodeReviewAction::Refresh,
+                "Ref",
+                false,
+            ),
+            (
+                CodeReviewLayout::diff_mode_btn_rect(ws_x, ws_y, ws_w),
+                CodeReviewAction::ToggleDiffMode,
+                model.diff_mode.label(),
+                model.diff_mode == akssora_terminal_ui::DiffViewMode::Split,
+            ),
+            (
+                CodeReviewLayout::context_toggle_btn_rect(ws_x, ws_y, ws_w),
+                CodeReviewAction::ToggleContextPanel,
+                "Context",
+                model.show_context_panel,
+            ),
+        ];
+
+        for ((bx, by, bw, bh), act, label, is_active) in toolbar_specs {
+            let is_hov = hovered_action == Some(&act);
+            let bg = if is_active {
+                theme.accent_subtle
+            } else if is_hov {
+                theme.code_review_header_button_hover
+            } else {
+                theme.code_review_header_button_background
+            };
+            push_rounded_rect(
+                verts,
+                bx,
+                by,
+                bx + bw,
+                by + bh,
+                4.0,
+                circle_uv,
+                solid_uv,
+                bg,
+                screen_w,
+                screen_h,
+            );
+            let lbl_w = ui_fonts.measure_text_width(label, false);
+            let lx = bx + ((bw - lbl_w) * 0.5).max(4.0);
+            renderer.render_text(
+                queue,
+                ui_fonts,
+                verts,
+                label,
+                lx,
+                by + (bh - ui_cell_h) * 0.5,
+                bw - 8.0,
+                if is_active {
+                    theme.accent
+                } else if is_hov {
+                    theme.text_primary
+                } else {
+                    theme.text_secondary
+                },
+                is_active,
+                screen_w,
+                screen_h,
+            );
+        }
+    }
 
     // Right: "Commit" button
     if is_git {
@@ -174,7 +249,7 @@ pub fn render_header(
             screen_h,
         );
         let commit_text = "Commit";
-        let tw = commit_text.len() as f32 * ui_fonts.cell_w;
+        let tw = ui_fonts.measure_text_width(commit_text, false);
         let tx = cx + ((cw - tw) * 0.5).max(4.0);
         renderer.render_text(
             queue,
@@ -212,9 +287,9 @@ pub fn render_header(
     let expand_cx = (ex + ew * 0.5).round();
     let expand_cy = (ey + eh * 0.5).round();
     let expand_icon_col = if is_expand_hovered {
-        theme.text_primary
+        theme.text_muted
     } else {
-        theme.text_secondary
+        [0.48, 0.48, 0.54, 1.0]
     };
     {
         let mut sink = crate::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);
@@ -258,9 +333,9 @@ pub fn render_header(
     let close_cx = (clx + clw * 0.5).round();
     let close_cy = (cly + clh * 0.5).round();
     let close_icon_col = if is_close_hovered {
-        theme.text_primary
+        theme.text_muted
     } else {
-        theme.text_secondary
+        [0.48, 0.48, 0.54, 1.0]
     };
     {
         let mut sink = crate::VertexIconSink::new(verts, solid_uv, circle_uv, screen_w, screen_h);

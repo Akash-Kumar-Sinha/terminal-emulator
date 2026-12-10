@@ -1,7 +1,7 @@
 use akssora_terminal_config::Theme;
 use akssora_terminal_ui::{Header, HeaderItem};
 
-use crate::quad::{push_quad, push_rounded_rect};
+use crate::quad::push_rounded_rect;
 use crate::vertex::GlyphVertex;
 
 // INFO: Renders the minimal outline gear settings button with zinc hover and monochrome focus accent.
@@ -19,10 +19,12 @@ pub fn render_settings_button(
     let is_focused = header.is_settings_focused;
     let is_active = header.is_settings_active;
 
-    // 1. Button container background (completely transparent in default state)
+    // 1. Button container background (borderless surface contrast for hover, focus, active)
     if is_hovered || is_focused || is_active {
         let bg_col = if is_active {
             theme.header_button_active_background
+        } else if is_focused {
+            theme.accent_subtle
         } else {
             theme.header_button_hover_background
         };
@@ -41,72 +43,14 @@ pub fn render_settings_button(
         );
     }
 
-    // 2. Focus ring on keyboard focus
-    if is_focused {
-        let ring_pad = 1.0;
-        let rx0 = sx - ring_pad;
-        let ry0 = sy - ring_pad;
-        let rx1 = sx + sw + ring_pad;
-        let ry1 = sy + sh + ring_pad;
-        let r = 5.0 + ring_pad;
-        push_quad(
-            verts,
-            rx0 + r,
-            ry0,
-            rx1 - r,
-            ry0 + 1.0,
-            solid_uv,
-            solid_uv,
-            theme.header_button_focus_ring,
-            screen_w,
-            screen_h,
-        );
-        push_quad(
-            verts,
-            rx0 + r,
-            ry1 - 1.0,
-            rx1 - r,
-            ry1,
-            solid_uv,
-            solid_uv,
-            theme.header_button_focus_ring,
-            screen_w,
-            screen_h,
-        );
-        push_quad(
-            verts,
-            rx0,
-            ry0 + r,
-            rx0 + 1.0,
-            ry1 - r,
-            solid_uv,
-            solid_uv,
-            theme.header_button_focus_ring,
-            screen_w,
-            screen_h,
-        );
-        push_quad(
-            verts,
-            rx1 - 1.0,
-            ry0 + r,
-            rx1,
-            ry1 - r,
-            solid_uv,
-            solid_uv,
-            theme.header_button_focus_ring,
-            screen_w,
-            screen_h,
-        );
-    }
-
     // 3. Crisp outline-style gear icon (16x16 px)
     let cx = (sx + sw * 0.5).round();
     let cy = (sy + sh * 0.5).round();
 
     let stroke_col = if is_focused || is_active || is_hovered {
-        theme.text_primary
+        theme.text_muted
     } else {
-        theme.text_secondary
+        [0.48, 0.48, 0.54, 1.0]
     };
 
     let mut sink =
@@ -157,7 +101,7 @@ mod tests {
         );
         assert!(hover_verts.len() > default_count);
 
-        // 3. Focus State: Restrained focus accent ring adds additional border quads
+        // 3. Focus State: Non-border accent-tinted surface highlight
         let mut focus_verts = Vec::new();
         header.hovered_item = None;
         header.is_settings_focused = true;
@@ -170,7 +114,7 @@ mod tests {
             800.0,
             600.0,
         );
-        assert!(focus_verts.len() > hover_verts.len());
+        assert_eq!(focus_verts.len(), hover_verts.len());
 
         // 4. Alignment & Dimensions
         let (sx, sy, sw, sh) = header.settings_button_rect(800.0);

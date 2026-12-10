@@ -27,6 +27,25 @@ pub enum ExplorerContextAction {
     ToggleHidden,
 }
 
+impl ExplorerContextAction {
+    // INFO: Human-readable menu label for each explorer context action.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OpenInEditor => "Open in Editor",
+            Self::OpenInSplit => "Open in Split Pane",
+            Self::OpenTerminalHere => "Open Terminal Here",
+            Self::NewFile => "New File",
+            Self::NewFolder => "New Folder",
+            Self::Rename => "Rename",
+            Self::Copy => "Duplicate",
+            Self::CopyPath => "Copy Path",
+            Self::RevealInFileManager => "Reveal in File Manager",
+            Self::Delete => "Delete",
+            Self::ToggleHidden => "Toggle Hidden Files",
+        }
+    }
+}
+
 // INFO: Floating context menu modal for file explorer items.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExplorerContextMenu {
@@ -84,12 +103,19 @@ impl ExplorerContextMenu {
         Self {
             x,
             y,
-            width: 195.0,
+            width: 210.0,
             height,
             target_path,
             items,
             hovered_idx: None,
         }
+    }
+
+    // INFO: Clamps menu position so it never overflows the window bounds.
+    pub fn clamped_origin(&self, screen_w: f32, screen_h: f32) -> (f32, f32) {
+        let max_x = (screen_w - self.width - 8.0).max(8.0);
+        let max_y = (screen_h - self.height - 8.0).max(8.0);
+        (self.x.clamp(8.0, max_x), self.y.clamp(8.0, max_y))
     }
 
     pub fn hit_test(&self, mx: f32, my: f32) -> Option<ExplorerContextAction> {
@@ -159,8 +185,10 @@ impl ExplorerUi {
     pub const DEFAULT_WIDTH: f32 = 240.0;
     pub const MIN_WIDTH: f32 = 160.0;
     pub const MAX_WIDTH: f32 = 480.0;
-    pub const ITEM_HEIGHT: f32 = 24.0;
-    pub const HEADER_HEIGHT: f32 = 32.0;
+    pub const ITEM_HEIGHT: f32 = 26.0;
+    pub const HEADER_HEIGHT: f32 = 34.0;
+    pub const TOOLBAR_BTN_SIZE: f32 = 22.0;
+    pub const TOOLBAR_BTN_GAP: f32 = 4.0;
 
     pub fn new(root_path: impl AsRef<Path>) -> Self {
         let tree = FileTree::new(root_path.as_ref()).unwrap_or_else(|_| {
@@ -233,6 +261,34 @@ impl ExplorerUi {
         self.hit_test_toolbar_at(mx, my, top_offset, 0.0)
     }
 
+    // INFO: Computes exact bounds for each explorer toolbar action button.
+    pub fn toolbar_button_rect(
+        &self,
+        action: ExplorerToolbarAction,
+        x_offset: f32,
+        top_offset: f32,
+    ) -> (f32, f32, f32, f32) {
+        let btn_s = Self::TOOLBAR_BTN_SIZE;
+        let gap = Self::TOOLBAR_BTN_GAP;
+        let btn_y = top_offset + (Self::HEADER_HEIGHT - btn_s) * 0.5;
+        let right_edge = x_offset + self.width - 8.0;
+
+        match action {
+            ExplorerToolbarAction::ToggleHidden => (right_edge - btn_s, btn_y, btn_s, btn_s),
+            ExplorerToolbarAction::NewFolder => {
+                (right_edge - btn_s * 2.0 - gap, btn_y, btn_s, btn_s)
+            }
+            ExplorerToolbarAction::NewFile => {
+                (right_edge - btn_s * 3.0 - gap * 2.0, btn_y, btn_s, btn_s)
+            }
+            ExplorerToolbarAction::ChangeRoot => {
+                let buttons_left = right_edge - btn_s * 3.0 - gap * 2.0;
+                let w = (buttons_left - (x_offset + 8.0) - 6.0).max(0.0);
+                (x_offset + 8.0, top_offset, w, Self::HEADER_HEIGHT)
+            }
+        }
+    }
+
     pub fn hit_test_toolbar_at(
         &self,
         mx: f32,
@@ -245,9 +301,20 @@ impl ExplorerUi {
             return None;
         }
 
-        let rel_x = mx - x_offset;
-        // Clicking the folder root name opens ChangeRoot
-        if rel_x >= 8.0 && rel_x < self.width - 8.0 {
+        for action in [
+            ExplorerToolbarAction::ToggleHidden,
+            ExplorerToolbarAction::NewFolder,
+            ExplorerToolbarAction::NewFile,
+        ] {
+            let (bx, by, bw, bh) = self.toolbar_button_rect(action, x_offset, top_offset);
+            if mx >= bx && mx <= bx + bw && my >= by && my <= by + bh {
+                return Some(action);
+            }
+        }
+
+        let (rx, _ry, rw, _rh) =
+            self.toolbar_button_rect(ExplorerToolbarAction::ChangeRoot, x_offset, top_offset);
+        if rw > 0.0 && mx >= rx && mx < rx + rw {
             return Some(ExplorerToolbarAction::ChangeRoot);
         }
 
@@ -351,5 +418,39 @@ impl ExplorerUi {
 
     pub fn border_color(&self, theme: &Theme) -> [f32; 4] {
         theme.border_subtle
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_explorer_toolbar_hit_testing_all_actions() {
+        let mut explorer = ExplorerUi::new(".");
+        explorer.is_expanded = true;
+        explorer.width = 240.0;
+        let x_off = 240.0;
+        let top_off = 38.0;
+
+        for action in [
+            ExplorerToolbarAction::NewFile,
+            ExplorerToolbarAction::NewFolder,
+            ExplorerToolbarAction::ToggleHidden,
+            ExplorerToolbarAction::ChangeRoot,
+        ] {
+            let (bx, by, bw, bh) = explorer.toolbar_button_rect(action, x_off, top_off);
+            let hit = explorer.hit_test_toolbar_at(bx + bw * 0.5, by + bh * 0.5, top_off, x_off);
+            assert_eq!(hit, Some(action));
+        }
+    }
+
+    #[test]
+    fn test_explorer_context_menu_clamps_to_screen() {
+        let menu = ExplorerContextMenu::new(1180.0, 780.0, None);
+        let (cx, cy) = menu.clamped_origin(1200.0, 800.0);
+        assert!(cx + menu.width <= 1200.0);
+        assert!(cy + menu.height <= 800.0);
+        assert!(cx >= 8.0 && cy >= 8.0);
     }
 }

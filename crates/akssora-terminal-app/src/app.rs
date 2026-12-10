@@ -3,14 +3,17 @@ use std::sync::Arc;
 
 use akssora_terminal_config::{Config, FontConfig, Keybindings, TabLayoutPreference, Theme};
 use akssora_terminal_renderer::FontManager;
-use akssora_terminal_ui::{Block, Header, PaneTree, SettingsAction, Sidebar, TabManager, Tooltip};
+use akssora_terminal_ui::{Block, Header, PaneTree, Sidebar, TabManager, Tooltip};
 use winit::keyboard::ModifiersState;
 use winit::window::Window;
 
 use crate::state::WgpuState;
 
+mod command_history;
+pub mod containers;
 mod editor;
 mod explorer;
+pub mod git_worker;
 mod input;
 mod keyboard;
 mod mouse;
@@ -21,15 +24,24 @@ mod mouse_selection;
 mod mouse_wheel;
 pub mod review;
 mod session_ops;
-pub(crate) mod session_persist;
+pub mod session_persist;
 pub(crate) mod session_tracker;
 mod split;
 mod split_state;
+pub mod state_groups;
 mod tabs;
 pub mod tooltips;
 mod window;
+pub mod workflow;
+pub mod workspace_manager;
+pub mod workspace_worker;
 
 pub use split_state::{PaneDragState, SplitManager};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppEvent {
+    PtyWake,
+}
 
 #[derive(Debug, Clone)]
 pub enum UnsavedCloseAction {
@@ -58,16 +70,14 @@ pub struct App {
     pub(crate) command_buffers: HashMap<u64, String>,
     pub(crate) last_executed_commands: HashMap<u64, String>,
     pub(crate) pane_custom_names: HashMap<u64, String>,
-    pub(crate) hovered_setting_action: Option<SettingsAction>,
-    pub(crate) settings_layout_dropdown_open: bool,
-    pub(crate) settings_line_number_dropdown_open: bool,
-    pub(crate) active_settings_tab: akssora_terminal_ui::SettingsTab,
-    pub(crate) settings_search_query: String,
+    pub(crate) settings_ui: crate::app::state_groups::SettingsUiState,
     pub prompt_confirm_exit: bool,
     pub session_file: Option<std::path::PathBuf>,
     pub context_menu: Option<akssora_terminal_ui::ContextMenu>,
     pub explorer: akssora_terminal_ui::ExplorerUi,
+    pub git_intel: akssora_terminal_ui::GitIntelligenceUi,
     pub quick_search: akssora_terminal_ui::QuickSearchUi,
+    pub command_history: akssora_terminal_ui::CommandHistoryUi,
     pub editors: HashMap<u64, akssora_editor::Document>,
     pub editor_open_files: Vec<std::path::PathBuf>,
     pub editor_active_file: Option<std::path::PathBuf>,
@@ -88,7 +98,8 @@ pub struct App {
     pub terminal_code_reviews: HashMap<u64, akssora_terminal_ui::CodeReviewModel>,
     pub repo_code_reviews: HashMap<std::path::PathBuf, akssora_terminal_ui::CodeReviewModel>,
     pub hovered_code_review_action: Option<akssora_terminal_ui::CodeReviewAction>,
-    pub diff_worker: crate::app::review::DiffBackgroundWorker,
+    pub code_review_focus_pending: bool,
+    pub(crate) background: crate::app::state_groups::BackgroundTasks,
     pub(crate) is_selecting_text: bool,
     pub(crate) selection_start_pane: Option<u64>,
     pub(crate) selection_start_pt: Option<akssora_terminal_screen::TerminalPoint>,
@@ -96,6 +107,7 @@ pub struct App {
     pub(crate) mouse_press_pane: Option<u64>,
     pub(crate) last_layout_time: Option<std::time::Instant>,
     pub(crate) last_render_time: Option<std::time::Instant>,
+    pub(crate) pty_waker: Option<akssora_terminal_core::PtyWaker>,
 }
 
 impl Default for App {
@@ -166,16 +178,18 @@ impl Default for App {
             command_buffers: HashMap::new(),
             last_executed_commands: HashMap::new(),
             pane_custom_names: HashMap::new(),
-            hovered_setting_action: None,
-            settings_layout_dropdown_open: false,
-            settings_line_number_dropdown_open: false,
-            active_settings_tab: akssora_terminal_ui::SettingsTab::General,
-            settings_search_query: String::new(),
+            settings_ui: crate::app::state_groups::SettingsUiState::default(),
             prompt_confirm_exit: false,
             session_file: None,
             context_menu: None,
             explorer,
             quick_search: akssora_terminal_ui::QuickSearchUi::new(),
+            command_history: {
+                let mut ch = akssora_terminal_ui::CommandHistoryUi::new();
+                let _ = ch
+                    .load_from_file(&akssora_terminal_ui::CommandHistoryUi::default_history_path());
+                ch
+            },
             editors: HashMap::new(),
             editor_open_files: Vec::new(),
             editor_active_file: None,
@@ -192,11 +206,13 @@ impl Default for App {
             unsaved_prompt_target: None,
             pending_chord: None,
             explorer_has_custom_root: false,
+            git_intel: akssora_terminal_ui::GitIntelligenceUi::default(),
             code_review,
             terminal_code_reviews: HashMap::new(),
             repo_code_reviews: HashMap::new(),
             hovered_code_review_action: None,
-            diff_worker: crate::app::review::DiffBackgroundWorker::new(),
+            code_review_focus_pending: false,
+            background: crate::app::state_groups::BackgroundTasks::default(),
             is_selecting_text: false,
             selection_start_pane: None,
             selection_start_pt: None,
@@ -204,6 +220,7 @@ impl Default for App {
             mouse_press_pane: None,
             last_layout_time: None,
             last_render_time: None,
+            pty_waker: None,
         }
     }
 }
@@ -213,8 +230,60 @@ impl App {
         Self::default()
     }
 
+    pub fn set_event_loop_proxy(&mut self, proxy: winit::event_loop::EventLoopProxy<AppEvent>) {
+        let waker: akssora_terminal_core::PtyWaker = Arc::new(move || {
+            let _ = proxy.send_event(AppEvent::PtyWake);
+        });
+        self.background
+            .workspace_worker
+            .set_waker(Arc::clone(&waker));
+        self.background.git_worker.set_waker(Arc::clone(&waker));
+        self.pty_waker = Some(waker);
+    }
+
     pub fn tab_layout(&self) -> TabLayoutPreference {
         self.config.tab_layout
+    }
+
+    // INFO: Toggles the GitLens-inspired Git Intelligence sidebar and triggers background refresh when opened.
+    pub fn toggle_git_intel(&mut self) {
+        self.git_intel.is_open = !self.git_intel.is_open;
+        self.header.is_git_intel_active = self.git_intel.is_open;
+        if self.git_intel.is_open {
+            self.request_git_intel_refresh();
+        }
+        if let Some(win) = self.window.as_ref() {
+            win.request_redraw();
+        }
+    }
+
+    // INFO: Dispatches a non-blocking background Git repository intelligence refresh.
+    pub fn request_git_intel_refresh(&mut self) {
+        let cwd = self.current_working_directory();
+        let repo_root = akssora_git::GitInspector::repo_root(&cwd).unwrap_or(cwd);
+        self.background.git_intel_generation = self.background.git_intel_generation.wrapping_add(1);
+        self.background
+            .git_worker
+            .send(crate::app::git_worker::GitIntelRequest::RefreshRepo {
+                generation: self.background.git_intel_generation,
+                repo_root,
+                history_limit: self.config.git_intelligence.history_page_size,
+                search_query: self.git_intel.search_query.clone(),
+            });
+    }
+
+    // INFO: Dispatches a non-blocking background Git blame request for an editor file.
+    pub fn request_active_file_blame(&mut self, file_path: &std::path::Path) {
+        let search_dir = file_path.parent().unwrap_or(file_path);
+        if let Some(repo_root) = akssora_git::GitInspector::repo_root(search_dir) {
+            self.background
+                .git_worker
+                .send(crate::app::git_worker::GitIntelRequest::BlameFile {
+                    generation: self.background.git_intel_generation,
+                    repo_root,
+                    file_path: file_path.to_path_buf(),
+                });
+        }
     }
 
     pub fn set_tab_layout(&mut self, layout: TabLayoutPreference) {
@@ -299,7 +368,7 @@ impl App {
     }
 
     pub fn reset_ui_font_size(&mut self) {
-        self.set_ui_font_size(14.0);
+        self.set_ui_font_size(akssora_terminal_renderer::UI_FONT_SIZE);
     }
 
     pub fn set_test_fonts(&mut self, fonts: FontManager, ui_fonts: FontManager) {

@@ -31,13 +31,18 @@ impl App {
                 let ws_h = (win_h as f32 - top_h - tab_bar_h - 30.0).max(cell_h);
                 (ws_w, ws_h)
             };
-        let visible_rows = (ws_h / cell_h).floor() as usize;
+        let line_h = if is_code_review {
+            akssora_terminal_ui::CodeReviewLayout::DIFF_LINE_HEIGHT
+        } else {
+            cell_h
+        };
+        let visible_rows = (ws_h / line_h).floor() as usize;
 
         let gutter_w = if let Some(doc) = self.active_editor() {
             if doc.line_numbers
                 && doc.line_number_mode != akssora_terminal_config::LineNumberMode::Off
             {
-                48.0
+                64.0
             } else {
                 0.0
             }
@@ -59,7 +64,14 @@ impl App {
 
         if let Some(doc) = self.active_editor_mut() {
             if doc.vim_enabled {
-                let res = vim::handle_vim_key(doc, event, ctrl, visible_cols, is_code_review);
+                let res = vim::handle_vim_key(
+                    doc,
+                    event,
+                    ctrl,
+                    visible_cols,
+                    visible_rows,
+                    is_code_review,
+                );
                 if res.should_close_active_editor {
                     should_close_active_editor = true;
                 }
@@ -79,6 +91,10 @@ impl App {
             if auto_save && doc.dirty {
                 let _ = doc.save();
             }
+        }
+
+        if is_code_review {
+            self.ensure_code_review_cursor_visible();
         }
 
         if should_close_active_editor

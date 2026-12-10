@@ -13,8 +13,13 @@ impl App {
         // INFO: Editor workspace and file-tab bar interaction
         let is_code_review = self.is_code_review_open();
         let exp_w = self.explorer.effective_width();
+        let git_w = if self.git_intel.is_open {
+            self.git_intel.width
+        } else {
+            0.0
+        };
         let ws_x = sb_w + exp_w;
-        let ws_w = (w - ws_x).max(0.0);
+        let ws_w = (w - ws_x - git_w).max(0.0);
         let cell_w = self.fonts.as_ref().map(|f| f.cell_w).unwrap_or(9.0);
         let cell_h = self.fonts.as_ref().map(|f| f.cell_h).unwrap_or(18.0);
         let tab_bar_h = if !self.editor_open_files.is_empty() {
@@ -67,9 +72,10 @@ impl App {
                     self.toggle_active_markdown_split_preview();
                 }
                 akssora_terminal_ui::EditorTabTarget::ToggleInlineDiff => {
-                    if let Some(doc) = self.active_editor_mut() {
-                        doc.inline_diff = !doc.inline_diff;
-                    }
+                    self.toggle_active_inline_diff();
+                }
+                akssora_terminal_ui::EditorTabTarget::ToggleBlame => {
+                    self.toggle_active_git_blame();
                 }
             }
             if let Some(win) = self.window.as_ref() {

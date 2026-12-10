@@ -62,7 +62,36 @@ impl CodeReviewLayout {
     pub const CARD_HEADER_HEIGHT: f32 = 36.0;
     pub const DIFF_LINE_HEIGHT: f32 = 20.0;
     pub const UNMODIFIED_LINES_HEIGHT: f32 = 24.0;
-    pub const CARD_MARGIN_BOTTOM: f32 = 12.0;
+    pub const CARD_MARGIN_BOTTOM: f32 = 16.0;
+    pub const CONTEXT_PANEL_WIDTH: f32 = 280.0;
+
+    // INFO: Unified diff gutter layout: sign column followed by old and new line numbers.
+    pub const DIFF_GUTTER_WIDTH: f32 = 116.0;
+    pub const FULL_FILE_GUTTER_WIDTH: f32 = 64.0;
+    pub const DIFF_SIGN_WIDTH: f32 = 18.0;
+    pub const DIFF_OLD_NUM_WIDTH: f32 = 42.0;
+    pub const DIFF_NEW_NUM_WIDTH: f32 = 42.0;
+    pub const DIFF_TEXT_PADDING: f32 = 10.0;
+
+    // INFO: Horizontal start of diff text content for a card anchored at card_x.
+    pub fn diff_text_x(card_x: f32) -> f32 {
+        card_x + Self::DIFF_GUTTER_WIDTH + Self::DIFF_TEXT_PADDING
+    }
+
+    // INFO: Horizontal start of full-file editor text for a card anchored at card_x.
+    pub fn full_file_text_x(card_x: f32) -> f32 {
+        card_x + Self::FULL_FILE_GUTTER_WIDTH + 8.0
+    }
+
+    // INFO: Left edge of the old line-number column inside the diff gutter.
+    pub fn diff_old_num_x(card_x: f32) -> f32 {
+        card_x + Self::DIFF_SIGN_WIDTH + 4.0
+    }
+
+    // INFO: Left edge of the new line-number column inside the diff gutter.
+    pub fn diff_new_num_x(card_x: f32) -> f32 {
+        Self::diff_old_num_x(card_x) + Self::DIFF_OLD_NUM_WIDTH + 4.0
+    }
 
     // INFO: Bounding box for the sidebar collapse/expand toggle button in the top header.
     pub fn sidebar_toggle_btn_rect(ws_x: f32, ws_y: f32) -> (f32, f32, f32, f32) {
@@ -109,6 +138,18 @@ impl CodeReviewLayout {
         (ws_x + ws_w - 34.0, ws_y + 8.0, 26.0, 26.0)
     }
 
+    pub fn context_toggle_btn_rect(ws_x: f32, ws_y: f32, ws_w: f32) -> (f32, f32, f32, f32) {
+        (ws_x + ws_w - 228.0, ws_y + 8.0, 62.0, 26.0)
+    }
+
+    pub fn diff_mode_btn_rect(ws_x: f32, ws_y: f32, ws_w: f32) -> (f32, f32, f32, f32) {
+        (ws_x + ws_w - 296.0, ws_y + 8.0, 60.0, 26.0)
+    }
+
+    pub fn refresh_btn_rect(ws_x: f32, ws_y: f32, ws_w: f32) -> (f32, f32, f32, f32) {
+        (ws_x + ws_w - 336.0, ws_y + 8.0, 32.0, 26.0)
+    }
+
     // INFO: Bounding box for the sidebar Tree/List view toggle button in the sidebar toolbar.
     pub fn sidebar_mode_toggle_rect(sbx: f32, sby: f32, sbw: f32) -> (f32, f32, f32, f32) {
         let btn_w = 26.0;
@@ -120,11 +161,18 @@ impl CodeReviewLayout {
 
     // INFO: Bounding box for the Full File view toggle button in an accordion card header.
     pub fn card_full_file_btn_rect(card_x: f32, card_y: f32, card_w: f32) -> (f32, f32, f32, f32) {
-        let btn_w = 90.0;
+        let btn_w = 64.0;
         let spacing = 8.0;
         let right_offset = 86.0;
         let x = card_x + card_w - right_offset - spacing - btn_w;
         (x, card_y + 6.0, btn_w, 24.0)
+    }
+
+    // INFO: Bounding box for the Reviewed toggle pill in an accordion card header.
+    pub fn card_reviewed_btn_rect(card_x: f32, card_y: f32, card_w: f32) -> (f32, f32, f32, f32) {
+        let (fx, _, _, _) = Self::card_full_file_btn_rect(card_x, card_y, card_w);
+        let btn_w = 26.0;
+        (fx - btn_w - 6.0, card_y + 6.0, btn_w, 24.0)
     }
 
     // INFO: Bounding box for the Open File in Editor action button in an accordion card header.
@@ -293,6 +341,29 @@ impl CodeReviewLayout {
         ))
     }
 
+    pub fn context_panel_visible(model: &CodeReviewModel, ws_w: f32) -> bool {
+        model.show_context_panel && ws_w >= 860.0
+    }
+
+    pub fn context_panel_rect(
+        model: &CodeReviewModel,
+        ws_x: f32,
+        ws_y: f32,
+        ws_w: f32,
+        ws_h: f32,
+    ) -> Option<(f32, f32, f32, f32)> {
+        if !Self::context_panel_visible(model, ws_w) {
+            return None;
+        }
+        let cw = Self::CONTEXT_PANEL_WIDTH.min(ws_w * 0.32);
+        Some((
+            ws_x + ws_w - cw,
+            ws_y + Self::HEADER_HEIGHT,
+            cw,
+            (ws_h - Self::HEADER_HEIGHT).max(0.0),
+        ))
+    }
+
     // Diff viewport dimensions (stacked cards on the right side)
     pub fn diff_viewport_rect(
         model: &CodeReviewModel,
@@ -306,10 +377,13 @@ impl CodeReviewLayout {
         } else {
             0.0
         };
+        let ctx_w = Self::context_panel_rect(model, ws_x, ws_y, ws_w, ws_h)
+            .map(|r| r.2)
+            .unwrap_or(0.0);
         (
             ws_x + sb_w,
             ws_y + Self::HEADER_HEIGHT,
-            (ws_w - sb_w).max(50.0),
+            (ws_w - sb_w - ctx_w).max(50.0),
             ws_h - Self::HEADER_HEIGHT,
         )
     }
@@ -500,7 +574,6 @@ impl CodeReviewLayout {
     ) -> Option<LineActionPopupGeometry> {
         let (dvx, dvy, dvw, dvh) = Self::diff_viewport_rect(model, ws_x, ws_y, ws_w, ws_h);
         let card_x = dvx + 16.0;
-        let gutter_w = 48.0;
         let total_content_h = model.total_diff_content_height(dvh);
         let max_diff_scroll = (total_content_h - dvh).max(0.0);
         let clamped_scroll = model.diff_scroll_y.clamp(0.0, max_diff_scroll);
@@ -510,6 +583,11 @@ impl CodeReviewLayout {
             let is_collapsed = model.is_file_collapsed(&file.path);
             let is_editing = model.active_file_idx == Some(orig_idx);
             let is_full = model.is_full_file(&file.path);
+            let gutter_w = if is_full {
+                Self::FULL_FILE_GUTTER_WIDTH
+            } else {
+                Self::DIFF_GUTTER_WIDTH
+            };
             let card_h =
                 Self::card_height_for_file_state_ex(file, is_collapsed, is_editing, is_full, dvh);
 
@@ -654,7 +732,6 @@ impl CodeReviewLayout {
 
         // 2. Check if pointer is hovering directly over any changed line's gutter
         let card_x = vx + 16.0;
-        let gutter_w = 48.0;
         let total_content_h = model.total_diff_content_height(vh);
         let max_diff_scroll = (total_content_h - vh).max(0.0);
         let clamped_scroll = model.diff_scroll_y.clamp(0.0, max_diff_scroll);
@@ -664,6 +741,11 @@ impl CodeReviewLayout {
             let is_collapsed = model.is_file_collapsed(&file.path);
             let is_editing = model.active_file_idx == Some(orig_idx);
             let is_full = model.is_full_file(&file.path);
+            let gutter_w = if is_full {
+                Self::FULL_FILE_GUTTER_WIDTH
+            } else {
+                Self::DIFF_GUTTER_WIDTH
+            };
             let card_h =
                 Self::card_height_for_file_state_ex(file, is_collapsed, is_editing, is_full, vh);
 
@@ -799,6 +881,31 @@ impl CodeReviewLayout {
                 let (cx, cy, cw, ch) = Self::commit_btn_rect(ws_x, ws_y, ws_w);
                 if click_x >= cx && click_x <= cx + cw && click_y >= cy && click_y <= cy + ch {
                     return Some(CodeReviewAction::OpenCommitDialog);
+                }
+            }
+
+            if ws_w >= 540.0 {
+                for (rect, act) in [
+                    (
+                        Self::context_toggle_btn_rect(ws_x, ws_y, ws_w),
+                        CodeReviewAction::ToggleContextPanel,
+                    ),
+                    (
+                        Self::diff_mode_btn_rect(ws_x, ws_y, ws_w),
+                        CodeReviewAction::ToggleDiffMode,
+                    ),
+                    (
+                        Self::refresh_btn_rect(ws_x, ws_y, ws_w),
+                        CodeReviewAction::Refresh,
+                    ),
+                ] {
+                    if click_x >= rect.0
+                        && click_x <= rect.0 + rect.2
+                        && click_y >= rect.1
+                        && click_y <= rect.1 + rect.3
+                    {
+                        return Some(act);
+                    }
                 }
             }
 
@@ -1001,7 +1108,11 @@ impl CodeReviewLayout {
                     && click_x >= card_x
                     && click_x <= card_x + card_w
                 {
-                    // INFO: Action buttons on accordion trigger: Full File, Open file (↗), Stage/Unstage (+/−), and Discard (↺).
+                    // INFO: Action buttons on accordion trigger: Reviewed, Full File, Open file (↗), Stage/Unstage (+/−), and Discard (↺).
+                    let (rx, ry, rw, rh) = Self::card_reviewed_btn_rect(card_x, header_y, card_w);
+                    if click_x >= rx && click_x <= rx + rw && click_y >= ry && click_y <= ry + rh {
+                        return Some(CodeReviewAction::ToggleFileReviewed(orig_idx));
+                    }
                     let (fx, fy, fw, fh) = Self::card_full_file_btn_rect(card_x, header_y, card_w);
                     if click_x >= fx && click_x <= fx + fw && click_y >= fy && click_y <= fy + fh {
                         return Some(CodeReviewAction::ToggleFullFile(orig_idx));
@@ -1912,14 +2023,14 @@ mod tests {
 
         let (vx, vy, vw, _vh) =
             CodeReviewLayout::diff_viewport_rect(&model, 0.0, 0.0, 1000.0, 800.0);
-        let card_x = vx + 16.0;
-        let card_w = (vw - 32.0).max(100.0);
+        let card_x = vx + 20.0;
+        let card_w = (vw - 40.0).max(100.0);
         let card_y = vy + 12.0;
 
         let (fx, fy, fw, fh) = CodeReviewLayout::card_full_file_btn_rect(card_x, card_y, card_w);
         assert_eq!(
-            fw, 90.0,
-            "Full File button width should be 90.0px to fit label comfortably"
+            fw, 64.0,
+            "Full File button width should be 64.0px to fit compact label comfortably"
         );
         assert_eq!(fh, 24.0);
 

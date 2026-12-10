@@ -46,7 +46,7 @@ pub(crate) fn check_settings_tooltip(
             None,
             dropdown_rect,
         ))
-    } else if let Some(action) = app.hovered_setting_action {
+    } else if let Some(action) = app.settings_ui.hovered_action {
         let target_rect = (mx - 20.0, my - 10.0, 40.0, 20.0);
         match action {
             SettingsAction::SelectTab(tab) => Some(Tooltip::for_target(
@@ -172,6 +172,27 @@ pub(crate) fn check_settings_tooltip(
                 None,
                 target_rect,
             )),
+            SettingsAction::ResetCategory => Some(Tooltip::for_target(
+                "Reset current category to defaults",
+                None,
+                target_rect,
+            )),
+            SettingsAction::ResetAll => Some(Tooltip::for_target(
+                "Reset all settings to defaults",
+                None,
+                target_rect,
+            )),
+            SettingsAction::ExportConfig => Some(Tooltip::for_target(
+                "Export configuration to config.export.json",
+                None,
+                target_rect,
+            )),
+            SettingsAction::ImportConfig => Some(Tooltip::for_target(
+                "Import configuration from config.export.json",
+                None,
+                target_rect,
+            )),
+            _ => None,
         }
     } else {
         None

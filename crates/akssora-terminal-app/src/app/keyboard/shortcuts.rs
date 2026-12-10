@@ -29,12 +29,36 @@ impl App {
             return true;
         }
 
+        // INFO: Ctrl+Shift+G: toggle GitLens Git Intelligence sidebar
+        if ctrl
+            && shift
+            && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("g"))
+        {
+            self.toggle_git_intel();
+            return true;
+        }
+
+        // INFO: Ctrl+Shift+P: open Command Palette (`>` mode)
+        if ctrl
+            && shift
+            && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("p"))
+        {
+            self.open_command_palette();
+            return true;
+        }
+
         // INFO: Ctrl+P / Ctrl+E: toggle quick file search command-palette
         if ctrl
             && !shift
             && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("p") || s.eq_ignore_ascii_case("e"))
         {
             self.toggle_quick_search();
+            return true;
+        }
+
+        // INFO: Ctrl+H / Ctrl+Shift+H: toggle structured command history overlay
+        if ctrl && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("h")) {
+            self.toggle_command_history();
             return true;
         }
 
