@@ -99,7 +99,7 @@ impl Header {
                 }
             }
 
-            // 5. Git Intelligence (GitLens) sidebar toggle button
+            // 5. Git Intelli sidebar toggle button
             let (gi_x, gi_y, gi_w, gi_h) = self.git_intel_button_rect(window_w);
             if gi_w > 0.0 && x >= gi_x && x < gi_x + gi_w && y >= gi_y && y < gi_y + gi_h {
                 return Some(HeaderItem::GitIntelligence);

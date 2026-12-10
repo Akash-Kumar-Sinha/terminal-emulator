@@ -151,7 +151,7 @@ pub fn render_header_bar(
         screen_h,
     );
 
-    // 2.3 Git Intelligence (GitLens) sidebar toggle button
+    // 2.3 Git Intelli sidebar toggle button
     {
         let (gx, gy, gw, gh) = header.git_intel_button_rect(screen_w);
         let is_hovered = header.hovered_item == Some(HeaderItem::GitIntelligence);

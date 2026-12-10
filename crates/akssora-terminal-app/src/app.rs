@@ -245,7 +245,7 @@ impl App {
         self.config.tab_layout
     }
 
-    // INFO: Toggles the GitLens-inspired Git Intelligence sidebar and triggers background refresh when opened.
+    // INFO: Toggles the Git Intelli sidebar and triggers background refresh when opened.
     pub fn toggle_git_intel(&mut self) {
         self.git_intel.is_open = !self.git_intel.is_open;
         self.header.is_git_intel_active = self.git_intel.is_open;

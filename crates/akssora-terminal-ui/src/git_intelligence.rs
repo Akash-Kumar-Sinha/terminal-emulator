@@ -6,7 +6,7 @@ use akssora_git::{
     LineRevision, RemoteInfo, RepoOverview, StashInfo, TagInfo, WorktreeInfo,
 };
 
-// INFO: Collapsible sections inside the GitLens-inspired Git intelligence sidebar.
+// INFO: Collapsible sections inside the Git Intelli sidebar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GitSidebarSection {
     Overview,

@@ -16,7 +16,7 @@ const LANE_COLORS: [[f32; 4]; 6] = [
     [0.85, 0.48, 0.56, 1.0],
 ];
 
-// INFO: Renders the borderless GitLens-inspired Git repository sidebar.
+// INFO: Renders the borderless Git Intelli repository sidebar.
 #[allow(clippy::too_many_arguments)]
 pub fn render_git_sidebar_panel(
     renderer: &mut GlyphRenderer,

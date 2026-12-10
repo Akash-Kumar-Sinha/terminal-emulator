@@ -79,7 +79,7 @@ pub enum SettingsCategory {
     Colors,
 }
 
-// INFO: GitLens-inspired Git intelligence preferences persisted in user configuration.
+// INFO: Git Intelli preferences persisted in user configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GitIntelligenceConfig {

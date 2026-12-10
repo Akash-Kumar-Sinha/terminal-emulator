@@ -328,7 +328,7 @@ impl Header {
         self.code_review_button_rect_stats(window_w, self.git_additions, self.git_deletions)
     }
 
-    // INFO: Bounding box for the GitLens-inspired Git Intelligence sidebar toggle button.
+    // INFO: Bounding box for the Git Intelli sidebar toggle button.
     pub fn git_intel_button_rect(&self, window_w: f32) -> (f32, f32, f32, f32) {
         let btn_w = 28.0;
         let btn_h = 24.0;

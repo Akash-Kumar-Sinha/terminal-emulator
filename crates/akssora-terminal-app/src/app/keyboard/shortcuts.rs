@@ -29,7 +29,7 @@ impl App {
             return true;
         }
 
-        // INFO: Ctrl+Shift+G: toggle GitLens Git Intelligence sidebar
+        // INFO: Ctrl+Shift+G: toggle Git Intelli sidebar
         if ctrl
             && shift
             && matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("g"))

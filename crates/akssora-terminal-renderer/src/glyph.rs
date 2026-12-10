@@ -426,7 +426,7 @@ impl GlyphRenderer {
             );
         }
 
-        // 3.1.1 GitLens-inspired Git Intelligence Sidebar & Commit Graph overlay
+        // 3.1.1 Git Intelli Sidebar & Commit Graph overlay
         if let Some(gi) = git_intel {
             if gi.is_open && git_w > 0.0 {
                 let git_x = (screen_w - git_w).max(ws_x);
